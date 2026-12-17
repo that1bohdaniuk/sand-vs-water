@@ -2,8 +2,9 @@ import { createOverlay } from './debug/overlay';
 import { createPanel } from './debug/panel';
 import { PassTimer } from './debug/timing';
 import { initGPU, showError } from './gpu/device';
+import { Hand } from './game/hand';
 import { stepsFor } from './loop';
-import { pick } from './render/camera';
+import { follow, pointOnPlane } from './render/camera';
 import { createRenderer } from './render/renderer';
 import { dam } from './scenes/dam';
 import { figure4 } from './scenes/piles';
@@ -23,8 +24,24 @@ async function main() {
   const simulator = new Simulator(device);
   let scene = scenes[0];
   simulator.load(scene);
-  const render = createRenderer(device, canvas, simulator);
-  const pouringAt = trackPointer(canvas, () => scene);
+  const render = createRenderer(device, canvas, simulator, document.getElementById('minimap') as HTMLCanvasElement);
+  const pointer = trackPointer(canvas);
+  const width = params.gridWidth * params.cellSize;
+  const start = { x: width / 2, y: 1.5 };
+  const hand = new Hand('sand', start);
+  /** Height of the starting surface (ground and sand) under a point in metres, for aiming. */
+  const surfaceAt = (x: number, y: number) => {
+    const cx = Math.min(params.gridWidth - 1, Math.max(0, Math.floor(x / params.cellSize)));
+    const cy = Math.min(params.gridHeight - 1, Math.max(0, Math.floor(y / params.cellSize)));
+    return (scene.terrain?.(cx, cy) ?? 0) + (scene.sand?.(cx, cy) ?? 0);
+  };
+  let target = { ...hand.pos };
+  /** A new or reset sandbox starts with the hand still, at the top. */
+  const restart = () => {
+    hand.pos = { ...start };
+    hand.vel = { x: 0, y: 0 };
+    target = { ...start };
+  };
   const panel = createPanel(document.getElementById('panel')!, scenes.map((s) => s.name), {
     // A new scene starts from the default parameters plus its own.
     onScene: (name) => {
@@ -32,10 +49,14 @@ async function main() {
       Object.assign(params, defaults);
       Object.assign(gameplay, gameplayDefaults);
       simulator.load(scene);
+      restart();
       panel.refresh();
     },
     // Reset starts the scene over but keeps the sliders as they are.
-    onReset: () => simulator.load(scene, { applyParams: false }),
+    onReset: () => {
+      simulator.load(scene, { applyParams: false });
+      restart();
+    },
     onChange: () => simulator.wake(),
   });
   const timer = new PassTimer(device);
@@ -53,14 +74,23 @@ async function main() {
     pending = steps === params.maxStepsPerFrame ? 0 : pending - steps * params.stepMs;
     // Alternate frames time the whole step (accurate) and each pass (for the breakdown).
     const wholeStep = frames++ % 2 === 0;
+    // The hand chases the point under the mouse. The camera follows the hand, so a mouse held
+    // ahead of the hand keeps it going; one held over the hand stops it.
+    const aim = pointer.at && pointOnPlane(pointer.at[0], pointer.at[1], surfaceAt(hand.pos.x, hand.pos.y));
+    if (aim) target = aim;
     for (let i = 0; i < steps; i++) {
-      const at = pouringAt();
-      if (at && panel.brush === 'sand') simulator.addSand(at[0], at[1], params.pourRadius, params.pourPerStep);
-      if (at && panel.brush === 'water') simulator.addWater(at[0], at[1], params.pourRadius, params.pourPerStep);
+      hand.update(target, params.stepMs / 1000);
+      // While the button is held, the debug brush pours under the hand.
+      const [x, y] = [hand.pos.x / params.cellSize, hand.pos.y / params.cellSize];
+      if (pointer.held && y >= 0 && panel.brush === 'sand') simulator.addSand(x, y, params.pourRadius, params.pourPerStep);
+      if (pointer.held && y >= 0 && panel.brush === 'water') simulator.addWater(x, y, params.pourRadius, params.pourPerStep);
       simulator.step(wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes });
     }
+    // The camera stops short of the ends, so the view stays mostly on the strip.
+    const length = params.gridHeight * params.cellSize;
+    follow(width / 2, Math.min(length - 1.5, Math.max(1.5, hand.pos.y)), surfaceAt(hand.pos.x, hand.pos.y));
 
-    render(timer.writes('render'));
+    render([hand], timer.writes('render'));
 
     timer.collect();
     overlay(now, () => timer.takeAverages(), timer.supported, scene.drain ? [`past the far end  ${goal().toFixed(1)} L`] : []);
@@ -81,25 +111,27 @@ function trackGoal(simulator: Simulator) {
   return () => liters;
 }
 
-/** Returns the sandbox position under the held mouse button, or null. */
-function trackPointer(canvas: HTMLCanvasElement, scene: () => Scene) {
-  let at: [number, number] | null = null;
+/**
+ * Where the mouse is on the canvas (screen coordinates -1..1, y up), or null once it has left,
+ * and whether its button is held.
+ */
+function trackPointer(canvas: HTMLCanvasElement) {
+  const state = { at: null as [number, number] | null, held: false };
   const update = (event: PointerEvent) => {
     const box = canvas.getBoundingClientRect();
-    const sx = ((event.clientX - box.left) / box.width) * 2 - 1;
-    const sy = 1 - ((event.clientY - box.top) / box.height) * 2;
-    // Mesh vertices sit at cell centres, half a cell in from the cell's corner.
-    const ground = scene().terrain ?? (() => 0);
-    at = event.buttons & 1 ? pick(sx, sy, (x, y) => ground(x - 0.5, y - 0.5)) : null;
+    state.at = [((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2];
+    state.held = (event.buttons & 1) !== 0;
   };
   canvas.addEventListener('pointerdown', (event) => {
     canvas.setPointerCapture(event.pointerId);
     update(event);
   });
   canvas.addEventListener('pointermove', update);
-  canvas.addEventListener('pointerup', () => (at = null));
-  canvas.addEventListener('pointercancel', () => (at = null));
-  return () => at;
+  canvas.addEventListener('pointerup', () => (state.held = false));
+  canvas.addEventListener('pointercancel', () => (state.held = false));
+  // Off the canvas the hand heads for the last point aimed at, instead of running on.
+  canvas.addEventListener('pointerleave', () => (state.at = null));
+  return state;
 }
 
 // Any failure while starting shows on screen, not just in the console.

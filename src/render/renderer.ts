@@ -1,12 +1,29 @@
-import { params } from '../sim/params';
+import type { Hand } from '../game/hand';
+import { gameplay, params } from '../sim/params';
 import type { Simulator } from '../sim/simulator';
-import { camera } from './camera';
+import { camera, visibleStretch } from './camera';
 import code from './surface.wgsl?raw';
 
-export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, simulator: Simulator) {
+/** Most hands drawn (surface.wgsl's View.hands). */
+const maxHands = 4;
+const viewBytes = 144;
+
+/** Sizes the minimap's canvas to the whole strip and the tap zone, true to scale. */
+function sizeMinimap(minimap: HTMLCanvasElement, width: number, height: number) {
+  const metresAlong = height * params.cellSize + gameplay.tapZone;
+  minimap.height = 900;
+  minimap.width = Math.round((minimap.height * width * params.cellSize) / metresAlong);
+  minimap.style.aspectRatio = `${minimap.width} / ${minimap.height}`;
+}
+
+/** Draws the sandbox on `canvas` and, if given, the whole strip from above on `minimap`. */
+export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, simulator: Simulator, minimap?: HTMLCanvasElement) {
   const context = canvas.getContext('webgpu')!;
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format });
+  const mapContext = minimap?.getContext('webgpu');
+  mapContext?.configure({ device, format });
+  if (minimap) sizeMinimap(minimap, simulator.width, simulator.height);
   const depth = device.createTexture({
     size: [canvas.width, canvas.height],
     format: 'depth24plus',
@@ -26,28 +43,40 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
   const indexBuffer = device.createBuffer({ size: indices.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(indexBuffer, 0, indices);
 
-  const uniforms = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const data = new ArrayBuffer(48);
-  new Float32Array(data, 0, 8).set([...camera.eye, camera.sin, camera.cos, camera.tan, camera.near, camera.far]);
-  new Uint32Array(data, 32, 2).set([width, height]);
-  new Float32Array(data, 40, 2).set([params.cellSize, params.dryDepth]);
-  device.queue.writeBuffer(uniforms, 0, data);
+  const uniforms = device.createBuffer({ size: viewBytes, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  /** The camera has moved and hands come and go, so the view is written every frame. */
+  const writeView = (hands: Hand[]) => {
+    const data = new ArrayBuffer(viewBytes);
+    new Float32Array(data, 0, 8).set([...camera.eye, camera.sin, camera.cos, camera.tan, camera.near, camera.far]);
+    new Uint32Array(data, 32, 2).set([width, height]);
+    new Float32Array(data, 40, 2).set([params.cellSize, params.dryDepth]);
+    const shown = hands.slice(0, maxHands);
+    new Uint32Array(data, 48, 1)[0] = shown.length;
+    const { top, bottom } = visibleStretch();
+    new Float32Array(data, 52, 4).set([gameplay.toolRadius * params.cellSize, gameplay.tapZone, top, bottom]);
+    shown.forEach((h, k) => new Float32Array(data, 80 + 16 * k, 3).set([h.pos.x, h.pos.y, h.team === 'water' ? 1 : 0]));
+    device.queue.writeBuffer(uniforms, 0, data);
+  };
 
+  const visible = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
   const layout = device.createBindGroupLayout({
     entries: [
-      { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-      { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-      { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-      { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-      { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+      { binding: 0, visibility: visible, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: visible, buffer: { type: 'read-only-storage' } },
+      { binding: 2, visibility: visible, buffer: { type: 'read-only-storage' } },
+      { binding: 3, visibility: visible, buffer: { type: 'read-only-storage' } },
+      { binding: 4, visibility: visible, buffer: { type: 'read-only-storage' } },
     ],
   });
   const module = device.createShaderModule({ code });
-  const pipeline = (name: 'ground' | 'sand' | 'water', blend?: GPUBlendState) => device.createRenderPipeline({
+  // The hand markers draw over everything and leave depth alone; the minimap has no depth at all.
+  const pipeline = (name: 'ground' | 'sand' | 'water' | 'marker' | 'map', blend?: GPUBlendState, depth: 'test' | 'over' | 'none' = 'test') => device.createRenderPipeline({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: { module, entryPoint: `${name}Vertex` },
     fragment: { module, entryPoint: `${name}Fragment`, targets: [{ format, blend }] },
-    depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+    depthStencil: depth === 'none' ? undefined : depth === 'over'
+      ? { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' }
+      : { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
   });
   const groundPipeline = pipeline('ground');
   const sandPipeline = pipeline('sand');
@@ -55,6 +84,8 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
   });
+  const markerPipeline = pipeline('marker', undefined, 'over');
+  const mapPipeline = pipeline('map', undefined, 'none');
   // The simulator alternates between two buffers per field, so there are two bind groups to choose from.
   const groups = new Map<string, GPUBindGroup>();
   const group = () => {
@@ -66,7 +97,8 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     return groups.get(key)!;
   };
 
-  return (timestampWrites?: GPURenderPassTimestampWrites) => {
+  return (hands: Hand[], timestampWrites?: GPURenderPassTimestampWrites) => {
+    writeView(hands);
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({
       colorAttachments: [{
@@ -84,7 +116,18 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
       pass.setPipeline(p);
       pass.drawIndexed(indices.length);
     }
+    pass.setPipeline(markerPipeline);
+    pass.draw(6, Math.min(hands.length, maxHands));
     pass.end();
+    if (mapContext) {
+      const mapPass = encoder.beginRenderPass({
+        colorAttachments: [{ view: mapContext.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }],
+      });
+      mapPass.setBindGroup(0, group());
+      mapPass.setPipeline(mapPipeline);
+      mapPass.draw(3);
+      mapPass.end();
+    }
     device.queue.submit([encoder.finish()]);
   };
 }

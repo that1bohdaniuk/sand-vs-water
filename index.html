@@ -8,7 +8,10 @@
     <style>
       html, body { margin: 0; height: 100%; background: #1c1a17; color: #eee; font: 14px/1.4 ui-monospace, monospace; }
       body { display: grid; place-items: center; }
-      canvas { width: min(95vmin, 1024px); aspect-ratio: 1; cursor: crosshair; touch-action: none; }
+      /* The view fits between the debug readout (left) and the panel (right). */
+      #game { --view: max(360px, min(95vmin, 1024px, calc(100vw - 720px))); display: flex; gap: 12px; align-items: center; }
+      #view { width: var(--view); aspect-ratio: 1; cursor: crosshair; touch-action: none; }
+      #minimap { height: calc(0.9 * var(--view)); }
       #overlay { position: fixed; top: 8px; left: 8px; margin: 0; padding: 6px 10px; background: #000a; white-space: pre; }
       #panel { position: fixed; top: 8px; right: 8px; width: 230px; padding: 8px 10px; background: #000a; display: grid; gap: 6px; }
       #panel fieldset { border: 0; margin: 0; padding: 0; display: flex; gap: 12px; }
@@ -20,7 +23,10 @@
     </style>
   </head>
   <body>
-    <canvas id="view" width="1024" height="1024"></canvas>
+    <div id="game">
+      <canvas id="minimap"></canvas>
+      <canvas id="view" width="1024" height="1024"></canvas>
+    </div>
     <pre id="overlay"></pre>
     <div id="panel"></div>
     <div id="error" role="alert" hidden></div>

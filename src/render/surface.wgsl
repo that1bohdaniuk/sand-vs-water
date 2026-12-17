@@ -1,4 +1,5 @@
-// Ground, sand and water as three height meshes with one vertex per cell.
+// Ground, sand and water as three height meshes with one vertex per cell, a marker under each
+// hand, and a minimap of the whole strip.
 struct View {
   eye: vec3f,
   sinE: f32,
@@ -10,6 +11,19 @@ struct View {
   height: u32,
   dx: f32,
   dryDepth: f32,
+  handCount: u32,
+  // Radius of the marker under a hand (the tool's reach), metres.
+  markerRadius: f32,
+  // How far the hands can go beyond the top edge, metres. The minimap shows it.
+  tapZone: f32,
+  // The stretch of the strip the camera sees, y in metres, outlined on the minimap.
+  viewTop: f32,
+  viewBottom: f32,
+  _pad0: f32,
+  _pad1: f32,
+  _pad2: f32,
+  // Per hand: x and y in metres, team (0 sand, 1 water), unused.
+  hands: array<vec4f, 4>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -89,4 +103,88 @@ fn light(normal: vec3f) -> f32 {
   let deep = clamp(in.thickness * 4.0, 0.0, 1.0);
   let colour = mix(vec3f(0.35, 0.68, 0.82), vec3f(0.07, 0.28, 0.55), deep) * light(in.normal);
   return vec4f(colour, mix(0.55, 0.88, deep));
+}
+
+fn teamColour(team: f32) -> vec3f {
+  return select(vec3f(1.0, 0.55, 0.1), vec3f(0.35, 0.95, 1.0), team > 0.5);
+}
+
+// Height of the top surface (ground, sand and pure water) at a point in metres.
+fn surfaceAt(p: vec2f) -> f32 {
+  return surface(i32(floor(p.x / view.dx)), i32(floor(p.y / view.dx)), 2u);
+}
+
+struct Marker {
+  @builtin(position) position: vec4f,
+  // Position relative to the hand, in marker radii.
+  @location(0) local: vec2f,
+  @location(1) @interpolate(flat) team: f32,
+}
+
+fn clip(world: vec3f) -> vec4f {
+  let r = world - view.eye;
+  let up = r.y * view.cosE - r.z * view.sinE;
+  let forward = -r.y * view.sinE - r.z * view.cosE;
+  return vec4f(r.x / view.tanHalf, up / view.tanHalf, view.far / (view.far - view.near) * (forward - view.near), forward);
+}
+
+// A square lying on the surface under each hand (one instance per hand), drawn as a ring.
+@vertex fn markerVertex(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> Marker {
+  let corners = array(vec2f(-1, -1), vec2f(1, -1), vec2f(-1, 1), vec2f(-1, 1), vec2f(1, -1), vec2f(1, 1));
+  let hand = view.hands[k];
+  let c = corners[v];
+  let at = hand.xy + c * view.markerRadius;
+  var out: Marker;
+  out.position = clip(vec3f(at.x, surfaceAt(hand.xy) + 0.02, at.y));
+  out.local = c;
+  out.team = hand.z;
+  return out;
+}
+
+@fragment fn markerFragment(in: Marker) -> @location(0) vec4f {
+  let d = length(in.local);
+  if (d > 1.0 || (d < 0.75 && d > 0.2)) { discard; }
+  // A dark edge keeps the ring readable on sand and water alike.
+  let edge = d > 0.92 || (d > 0.75 && d < 0.8);
+  return vec4f(select(teamColour(in.team), vec3f(0.08), edge), 1.0);
+}
+
+struct Map {
+  @builtin(position) position: vec4f,
+  // 0..1 across the minimap, y = 0 at the top (beyond the tap end).
+  @location(0) uv: vec2f,
+}
+
+// One triangle covering the minimap's viewport.
+@vertex fn mapVertex(@builtin(vertex_index) v: u32) -> Map {
+  let p = vec2f(f32((v << 1u) & 2u), f32(v & 2u));
+  var out: Map;
+  out.position = vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+  out.uv = vec2f(p.x, 1.0 - p.y);
+  return out;
+}
+
+// The whole strip from above: sand darker where wet, water blue, hands as dots.
+@fragment fn mapFragment(in: Map) -> @location(0) vec4f {
+  let length = f32(view.height) * view.dx;
+  let at = vec2f(in.uv.x * f32(view.width) * view.dx, mix(-view.tapZone, length, in.uv.y));
+  var colour = vec3f(0.3, 0.3, 0.32);
+  if (at.y >= 0.0) {
+    let i = cell(i32(floor(at.x / view.dx)), i32(floor(at.y / view.dx)));
+    colour = vec3f(0.42, 0.4, 0.36);
+    if (sand[i] > view.dryDepth) {
+      colour = mix(vec3f(0.88, 0.76, 0.53), vec3f(0.5, 0.39, 0.25), clamp(mixed[i] / sand[i], 0.0, 1.0));
+    }
+    if (water[i] > 0.001) {
+      colour = mix(colour, vec3f(0.1, 0.35, 0.75), clamp(0.5 + water[i] * 10.0, 0.0, 0.95));
+    }
+  }
+  // What the camera sees: a light frame across the strip.
+  let lines = abs(at.y - view.viewTop) < 0.12 || abs(at.y - view.viewBottom) < 0.12;
+  if (lines && at.y > view.viewTop - 0.2 && at.y < view.viewBottom + 0.2) { colour = mix(colour, vec3f(1.0), 0.7); }
+  for (var k = 0u; k < view.handCount; k++) {
+    let d = distance(at, view.hands[k].xy);
+    if (d < 0.45) { colour = select(teamColour(view.hands[k].z), vec3f(0.05), d > 0.33); }
+  }
+  return vec4f(colour, 1.0);
 }

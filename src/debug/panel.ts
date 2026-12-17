@@ -22,13 +22,17 @@ const sliders: Slider<typeof params>[] = [
   { key: 'pourPerStep', label: 'Pour amount m³', min: 0.002, max: 0.1, step: 0.002 },
 ];
 
-/** Gameplay numbers. The sandbox's layout takes them when it loads, so they apply on Reset. */
+/** Gameplay numbers. The sandbox's layout (bed, wetness, slopes) takes them on Reset; the rest apply at once. */
 const gameplaySliders: Slider<typeof gameplay>[] = [
   { key: 'bedDepth', label: 'Sand bed depth m', min: 0.02, max: 0.5, step: 0.01 },
   { key: 'startSaturation', label: 'Starting saturation φ', min: 0, max: 0.45, step: 0.01 },
   { key: 'dropEasy', label: 'Slope drop, easy m', min: 0, max: 1.5, step: 0.01 },
   { key: 'dropNormal', label: 'Slope drop, normal m', min: 0, max: 1.5, step: 0.01 },
   { key: 'dropHard', label: 'Slope drop, hard m', min: 0, max: 1.5, step: 0.01 },
+  { key: 'handMaxSpeed', label: 'Hand top speed m/s', min: 1, max: 10, step: 0.1 },
+  { key: 'handAcceleration', label: 'Hand acceleration m/s²', min: 2, max: 40, step: 0.5 },
+  { key: 'tapZone', label: 'Tap zone beyond top m', min: 0, max: 3, step: 0.1 },
+  { key: 'toolRadius', label: 'Tool radius cells', min: 2, max: 16, step: 1 },
 ];
 
 /** Builds the panel: brush choice, a reset button and live sliders for the physics constants. */
@@ -95,7 +99,7 @@ export function createPanel(element: HTMLElement, sceneNames: string[], { onScen
   };
 
   for (const slider of sliders) addSlider(params, slider, onChange);
-  const heading = Object.assign(document.createElement('div'), { textContent: 'Gameplay (applies on Reset)' });
+  const heading = Object.assign(document.createElement('div'), { textContent: 'Gameplay (layout applies on Reset)' });
   element.append(heading);
   for (const slider of gameplaySliders) addSlider(gameplay, slider, () => {});
   return state;

@@ -97,6 +97,14 @@ export const gameplay = {
   dropEasy: 0.1,
   dropNormal: 0.3,
   dropHard: 0.6,
+  /** Top speed of a hand, m/s: a running 10-12 year old. */
+  handMaxSpeed: 4.5,
+  /** How fast a hand speeds up or slows down, m/s². */
+  handAcceleration: 15,
+  /** How far beyond the top edge a hand can go, metres: the tap is there. */
+  tapZone: 1,
+  /** Radius of the area a hand's tool works on, in cells. */
+  toolRadius: 6,
 };
 
 export type Gameplay = typeof gameplay;

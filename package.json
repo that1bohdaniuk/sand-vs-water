@@ -6,10 +6,12 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "playwright test",
+    "test": "vitest run && playwright test",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "perf": "node scripts/perf.mjs"
+    "perf": "node scripts/perf.mjs",
+    "test:unit": "vitest run",
+    "test:gpu": "playwright test"
   },
   "keywords": [],
   "author": "",
@@ -19,6 +21,7 @@
     "@playwright/test": "^1.66.0",
     "@webgpu/types": "^0.1.74",
     "typescript": "^7.0.2",
-    "vite": "^8.4.4"
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }
