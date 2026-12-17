@@ -72,6 +72,25 @@ export type Params = typeof params;
 /** The starting values, for scenes to reset to before applying their own. */
 export const defaults: Readonly<Params> = { ...params };
 
+/**
+ * Every gameplay number, as opposed to physics constants. All are starting values to tune in
+ * playtests; the debug panel shows them. Scene layout values take effect when the scene (re)loads.
+ */
+export const gameplay = {
+  /** Depth of the sand bed that covers the whole sandbox at the start, metres. */
+  bedDepth: 0.25,
+  /** Starting saturation φ = water / (water + sand) of the bed: damp, as after rain. */
+  startSaturation: 0.1,
+  /** How far the ground falls from the top row to the far row, metres, per difficulty. */
+  dropEasy: 0.1,
+  dropNormal: 0.3,
+  dropHard: 0.6,
+};
+
+export type Gameplay = typeof gameplay;
+
+export const gameplayDefaults: Readonly<Gameplay> = { ...gameplay };
+
 /** Deepest water the explicit water step handles without ringing, in metres. */
 export function maxStableDepth(): number {
   return (params.cellSize / substepSeconds()) ** 2 / (2 * params.gravity);

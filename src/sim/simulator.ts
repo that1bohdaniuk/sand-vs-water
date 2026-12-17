@@ -5,6 +5,7 @@ import activityCode from './shaders/activity.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
 import deformCode from './shaders/deform.wgsl?raw';
 import diffuseCode from './shaders/diffuse.wgsl?raw';
+import drainCode from './shaders/drain.wgsl?raw';
 import exchangeCode from './shaders/exchange.wgsl?raw';
 import extrapolateCode from './shaders/extrapolate.wgsl?raw';
 import frictionCode from './shaders/friction.wgsl?raw';
@@ -23,7 +24,8 @@ export type Inlet = { x0: number; y0: number; x1: number; y1: number; rate: numb
 
 /**
  * Heights in metres per cell (x east, y south). `water` starts as pure water, `mixed` inside the
- * sand. `params` override the current parameters when the scene loads.
+ * sand. `params` override the current parameters when the scene loads. With `drain`, the far
+ * row (the last y) is open: pure water reaching it leaves and counts in `goalLiters`.
  */
 export type Scene = {
   name: string;
@@ -32,6 +34,7 @@ export type Scene = {
   water?: (x: number, y: number) => number;
   mixed?: (x: number, y: number) => number;
   inlet?: Inlet;
+  drain?: boolean;
   params?: Partial<Params>;
 };
 
@@ -119,8 +122,13 @@ export class Simulator {
   /** The step's passes, prepared for both buffer arrangements: steps alternate between them. */
   private readonly sequences: Pass[][];
   private readonly parities: Parity[];
+  /** The drain pass for each buffer arrangement, run before the step when the scene drains. */
+  private readonly drainPasses: Pass[];
+  /** Microlitres that left through the far edge since the scene loaded (see drain.wgsl). */
+  private readonly goal: GPUBuffer;
   private phase = 0;
   private inlet?: Inlet;
+  private drain = false;
 
   constructor(private readonly device: GPUDevice) {
     this.width = params.gridWidth;
@@ -191,6 +199,18 @@ export class Simulator {
     this.sequences = [first.passes, second.passes];
     this.parities = [start, first.end];
 
+    this.goal = device.createBuffer({ size: 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    const drain = pipeline(drainCode);
+    this.drainPasses = this.parities.map((parity) => ({
+      name: 'drain',
+      pipeline: drain,
+      groups: [device.createBindGroup({
+        layout: drain.getBindGroupLayout(0),
+        entries: [water, this.fields.pairs.hw[parity.hw], this.goal].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      })],
+      workgroups: [1, 1],
+    }));
+
     this.pourPipeline = device.createComputePipeline({
       layout: 'auto',
       compute: { module: device.createShaderModule({ code: pourCode }) },
@@ -214,7 +234,9 @@ export class Simulator {
     this.phase = 0;
     if (applyParams) Object.assign(params, scene.params);
     this.inlet = scene.inlet;
+    this.drain = scene.drain ?? false;
     const { queue } = this.device;
+    queue.writeBuffer(this.goal, 0, new Uint32Array(2));
     queue.writeBuffer(this.fields.H, 0, grid(scene.terrain));
     queue.writeBuffer(this.current('hs'), 0, grid(scene.sand));
     queue.writeBuffer(this.current('hw'), 0, grid(scene.water));
@@ -259,7 +281,7 @@ export class Simulator {
     queue.writeBuffer(this.sandUniforms, 0, packUniforms(sandSubstepSeconds(), this.width, this.height));
 
     const encoder = this.device.createCommandEncoder();
-    const passes = this.sequences[this.phase];
+    const passes = this.drain ? [this.drainPasses[this.phase], ...this.sequences[this.phase]] : this.sequences[this.phase];
     passes.forEach((p, k) => {
       let timestampWrites: GPUComputePassTimestampWrites | undefined;
       if (timing && 'perPass' in timing) timestampWrites = timing.perPass(p.name);
@@ -278,6 +300,14 @@ export class Simulator {
     });
     queue.submit([encoder.finish()]);
     this.phase = 1 - this.phase;
+  }
+
+  /** Litres of water that have left through the open far edge since the scene loaded. Small and async. */
+  get goalLiters(): Promise<number> {
+    return this.readBuffer(this.goal).then((data) => {
+      const [low, high] = new Uint32Array(data.buffer);
+      return (high * 2 ** 32 + low) / 1e6;
+    });
   }
 
   /** Copies a whole field back to the CPU. For tests and debugging, never per frame. */

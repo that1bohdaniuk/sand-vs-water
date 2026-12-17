@@ -7,17 +7,21 @@ import { pick } from './render/camera';
 import { createRenderer } from './render/renderer';
 import { dam } from './scenes/dam';
 import { figure4 } from './scenes/piles';
+import { sandbox } from './scenes/sandbox';
 import { slope } from './scenes/slope';
-import { defaults, params } from './sim/params';
+import { defaults, gameplay, gameplayDefaults, params } from './sim/params';
 import { Simulator, type Scene } from './sim/simulator';
 
-const scenes: Scene[] = [slope, figure4, dam('low'), dam('medium'), dam('high')];
+const scenes: Scene[] = [
+  sandbox('normal'), sandbox('easy'), sandbox('hard'),
+  slope, figure4, dam('low'), dam('medium'), dam('high'),
+];
 
 async function main() {
   const device = await initGPU();
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   const simulator = new Simulator(device);
-  let scene = slope;
+  let scene = scenes[0];
   simulator.load(scene);
   const render = createRenderer(device, canvas, simulator);
   const pouringAt = trackPointer(canvas, () => scene);
@@ -26,6 +30,7 @@ async function main() {
     onScene: (name) => {
       scene = scenes.find((s) => s.name === name) ?? scene;
       Object.assign(params, defaults);
+      Object.assign(gameplay, gameplayDefaults);
       simulator.load(scene);
       panel.refresh();
     },
@@ -35,6 +40,7 @@ async function main() {
   });
   const timer = new PassTimer(device);
   const overlay = createOverlay(document.getElementById('overlay')!);
+  const goal = trackGoal(simulator);
 
   let frames = 0;
   let last = performance.now();
@@ -57,10 +63,22 @@ async function main() {
     render(timer.writes('render'));
 
     timer.collect();
-    overlay(now, () => timer.takeAverages(), timer.supported);
+    overlay(now, () => timer.takeAverages(), timer.supported, scene.drain ? [`past the far end  ${goal().toFixed(1)} L`] : []);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+}
+
+/** The litres past the far end, read from the GPU a few times a second without waiting for it. */
+function trackGoal(simulator: Simulator) {
+  let liters = 0;
+  let reading = false;
+  setInterval(() => {
+    if (reading) return;
+    reading = true;
+    simulator.goalLiters.then((l) => (liters = l)).finally(() => (reading = false));
+  }, 250);
+  return () => liters;
 }
 
 /** Returns the sandbox position under the held mouse button, or null. */

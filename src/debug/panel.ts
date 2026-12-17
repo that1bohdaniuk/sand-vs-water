@@ -1,11 +1,12 @@
-import { maxDiffusion, params } from '../sim/params';
+import { gameplay, maxDiffusion, params } from '../sim/params';
 
 export type Brush = 'water' | 'sand';
 
-type NumberKey = { [K in keyof typeof params]: (typeof params)[K] extends number ? K : never }[keyof typeof params];
+type NumberKey<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
+type Slider<T> = { key: NumberKey<T>; label: string; min: number; max: number; step: number; log?: boolean };
 
 /** `log` sliders move by equal factors instead of equal steps; `step` is then unused. */
-const sliders: { key: NumberKey; label: string; min: number; max: number; step: number; log?: boolean }[] = [
+const sliders: Slider<typeof params>[] = [
   { key: 'friction', label: 'Ground friction μ', min: 0, max: 1.5, step: 0.01 },
   { key: 'internalFriction', label: 'Grain friction c_f', min: 0, max: 1, step: 0.01 },
   { key: 'cohesion0', label: 'Cohesion dry c0 Pa', min: 0, max: 10000, step: 50 },
@@ -17,6 +18,15 @@ const sliders: { key: NumberKey; label: string; min: number; max: number; step: 
   { key: 'sandDensity', label: 'Sand density kg/m³', min: 1100, max: 2600, step: 10 },
   { key: 'gravity', label: 'Gravity m/s²', min: 1, max: 20, step: 0.01 },
   { key: 'pourPerStep', label: 'Pour amount m³', min: 0.002, max: 0.1, step: 0.002 },
+];
+
+/** Gameplay numbers. The sandbox's layout takes them when it loads, so they apply on Reset. */
+const gameplaySliders: Slider<typeof gameplay>[] = [
+  { key: 'bedDepth', label: 'Sand bed depth m', min: 0.02, max: 0.5, step: 0.01 },
+  { key: 'startSaturation', label: 'Starting saturation φ', min: 0, max: 0.45, step: 0.01 },
+  { key: 'dropEasy', label: 'Slope drop, easy m', min: 0, max: 1.5, step: 0.01 },
+  { key: 'dropNormal', label: 'Slope drop, normal m', min: 0, max: 1.5, step: 0.01 },
+  { key: 'dropHard', label: 'Slope drop, hard m', min: 0, max: 1.5, step: 0.01 },
 ];
 
 /** Builds the panel: brush choice, a reset button and live sliders for the physics constants. */
@@ -55,7 +65,8 @@ export function createPanel(element: HTMLElement, sceneNames: string[], { onScen
   reset.addEventListener('click', onReset);
   element.append(brushes, sceneRow, reset);
 
-  for (const { key, label, min, max, step, log } of sliders) {
+  const addSlider = <T extends Record<string, unknown>>(target: T, { key, label, min, max, step, log }: Slider<T>, changed: () => void) => {
+    const get = () => target[key] as number;
     const row = document.createElement('label');
     const value = document.createElement('output');
     const scale = log
@@ -64,21 +75,26 @@ export function createPanel(element: HTMLElement, sceneNames: string[], { onScen
     const input = Object.assign(document.createElement('input'), {
       type: 'range', name: key,
       min: String(log ? 0 : min), max: String(log ? 1000 : max), step: String(log ? 1 : step),
-      value: String(scale.toSlider(params[key])),
+      value: String(scale.toSlider(get())),
     });
-    const show = () => (value.textContent = String(Number(params[key].toPrecision(3))));
+    const show = () => (value.textContent = String(Number(get().toPrecision(3))));
     input.addEventListener('input', () => {
-      params[key] = scale.toValue(Number(input.value));
+      (target as Record<string, unknown>)[key as string] = scale.toValue(Number(input.value));
       show();
-      onChange();
+      changed();
     });
     show();
     refreshers.push(() => {
-      input.value = String(scale.toSlider(params[key]));
+      input.value = String(scale.toSlider(get()));
       show();
     });
     row.append(label, value, input);
     element.append(row);
-  }
+  };
+
+  for (const slider of sliders) addSlider(params, slider, onChange);
+  const heading = Object.assign(document.createElement('div'), { textContent: 'Gameplay (applies on Reset)' });
+  element.append(heading);
+  for (const slider of gameplaySliders) addSlider(gameplay, slider, () => {});
   return state;
 }

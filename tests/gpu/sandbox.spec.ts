@@ -1,0 +1,166 @@
+import { test, expect } from '@playwright/test';
+import { inPage, setup } from './helpers';
+
+test.beforeEach(({ page }) => setup(page));
+
+const difficulties = { easy: 0.1, normal: 0.3, hard: 0.6 };
+
+test('the ground drops 0.10, 0.30 and 0.60 m from the top row to the far row', async ({ page }) => {
+  const drops = await inPage<Record<string, number[]>>(page, `
+    const { sandbox } = await import('/src/scenes/sandbox.ts');
+    const out = {};
+    for (const difficulty of ['easy', 'normal', 'hard']) {
+      const H = await makeSim(sandbox(difficulty)).readField('H');
+      out[difficulty] = [0, nx >> 1, nx - 1].map((x) => H[x] - H[(ny - 1) * nx + x]);
+    }
+    return out;
+  `);
+  for (const [difficulty, drop] of Object.entries(difficulties)) {
+    for (const d of drops[difficulty]) expect(Math.abs(d - drop)).toBeLessThan(1e-6);
+  }
+});
+
+test('the sand bed starts 0.25 m deep at saturation 0.10', async ({ page }) => {
+  const r = await inPage<{ phi: number[]; depth: number[]; sandCells: number }>(page, `
+    const { sandbox } = await import('/src/scenes/sandbox.ts');
+    const sim = makeSim(sandbox('normal'));
+    const [hs, hm] = [await sim.readField('hs'), await sim.readField('hwMixed')];
+    let lo = Infinity, hi = -Infinity, sandCells = 0;
+    hs.forEach((s, i) => {
+      if (s <= params.dryDepth) return;
+      sandCells++;
+      const phi = hm[i] / (hm[i] + s);
+      lo = Math.min(lo, phi);
+      hi = Math.max(hi, phi);
+    });
+    return { phi: [lo, hi], depth: [Math.min(...hs), Math.max(...hs)], sandCells };
+  `);
+  expect(r.sandCells).toBe(104 * 600);
+  expect(r.depth[0]).toBeCloseTo(0.25, 6);
+  expect(r.depth[1]).toBeCloseTo(0.25, 6);
+  expect(Math.abs(r.phi[0] - 0.1)).toBeLessThanOrEqual(0.01);
+  expect(Math.abs(r.phi[1] - 0.1)).toBeLessThanOrEqual(0.01);
+});
+
+type Still = { sandSpeed: number; waterSpeed: number; seepSpeed: number; darcy: number; sandChange: number; goal: number };
+
+test('the untouched sandbox stays still', async ({ page }) => {
+  test.setTimeout(120_000);
+  const r = await inPage<Record<string, Still>>(page, `
+    const { sandbox } = await import('/src/scenes/sandbox.ts');
+    // Fastest speed of a layer, in cells holding more than a trace of it. Where a layer is absent its
+    // speed only says what it would do there (split-velocity.wgsl shares speeds between layers).
+    const fastest = async (sim, names, depth) => {
+      const h = await sim.readField(depth);
+      let top = 0;
+      for (const name of names) (await sim.readField(name)).forEach((v, i) => { if (h[i] > params.dryDepth) top = Math.max(top, Math.abs(v)); });
+      return top;
+    };
+    const out = {};
+    for (const [difficulty, drop] of Object.entries(${JSON.stringify(difficulties)})) {
+      const sim = makeSim(sandbox(difficulty));
+      const before = await sim.readField('hs');
+      await run(sim, 600);
+      const after = await sim.readField('hs');
+      let sandChange = 0;
+      for (let i = 0; i < after.length; i++) sandChange = Math.max(sandChange, Math.abs(after[i] - before[i]));
+      const slope = drop / ((ny - 1) * params.cellSize);
+      out[difficulty] = {
+        sandSpeed: await fastest(sim, ['us', 'vs'], 'hs'),
+        waterSpeed: await fastest(sim, ['uw', 'vw'], 'hw'),
+        seepSpeed: await fastest(sim, ['uwMixed', 'vwMixed'], 'hwMixed'),
+        // Water inside sand flows down the slope until the sand's drag balances gravity:
+        // g · slope = c_e / ρw · speed (paper §3.4.2). The model has no capillary forces to hold it.
+        darcy: params.gravity * slope * params.waterDensity / params.exchange,
+        sandChange,
+        goal: await sim.goalLiters,
+      };
+    }
+    return out;
+  `);
+  console.log('still', JSON.stringify(r));
+  for (const difficulty of Object.keys(difficulties)) {
+    const s = r[difficulty];
+    expect(s.sandSpeed).toBeLessThan(1e-3);
+    expect(s.waterSpeed).toBeLessThan(1e-3);
+    expect(s.seepSpeed).toBeLessThan(1.1 * s.darcy);
+    expect(s.sandChange).toBeLessThan(1e-3);
+    expect(s.goal).toBe(0);
+  }
+});
+
+test('seepage alone gives the water team nothing in a whole round, even on hard', async ({ page }) => {
+  test.setTimeout(180_000);
+  const goal = await inPage<number>(page, `
+    const { sandbox } = await import('/src/scenes/sandbox.ts');
+    const sim = makeSim(sandbox('hard'));
+    // Build and flood: 240 s.
+    await run(sim, 240 * 60);
+    return sim.goalLiters;
+  `);
+  expect(goal).toBe(0);
+});
+
+test('water released at the top of normal reaches the far edge and is counted there', async ({ page }) => {
+  test.setTimeout(300_000);
+  const r = await inPage<{ steps: number; goal: number; removed: number; poured: number; sand: number[]; hasNaN: boolean }>(page, `
+    const { sandbox } = await import('/src/scenes/sandbox.ts');
+    const rate = 1;
+    const sim = makeSim({ ...sandbox('normal'), inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 3, rate } });
+    const start = await sim.stats();
+    let steps = 0, goal = 0;
+    while (steps < 9000 && goal < 50) {
+      await run(sim, 300);
+      steps += 300;
+      goal = await sim.goalLiters;
+    }
+    const end = await sim.stats();
+    const poured = rate * steps * params.stepMs / 1000;
+    return { steps, goal, removed: 1000 * (start.water + poured - end.water), poured: 1000 * poured, sand: [start.sand, end.sand], hasNaN: end.hasNaN };
+  `);
+  console.log('reached the far edge', JSON.stringify(r));
+  expect(r.hasNaN).toBe(false);
+  expect(r.goal).toBeGreaterThanOrEqual(50);
+  // Tens of cubic metres are in play here, and the grid itself keeps water only to about 3e-5
+  // of that (the same run without the drain loses 1.6 L). So compare against all the water poured,
+  // as the conservation tests do; the next test checks the counter closely with little water.
+  expect(Math.abs(r.goal - r.removed) / r.poured).toBeLessThan(1e-3);
+  // Only water leaves: the sand stays.
+  expect(Math.abs(r.sand[1] - r.sand[0]) / r.sand[0]).toBeLessThan(1e-3);
+});
+
+test('a scene without an open edge keeps water at its far wall and counts nothing', async ({ page }) => {
+  const r = await inPage<{ before: number; after: number; goal: number }>(page, `
+    const sim = makeSim({ water: (x, y) => (y >= ny - 20 ? 0.1 : 0) });
+    const before = (await sim.stats()).water;
+    await run(sim, 120);
+    return { before, after: (await sim.stats()).water, goal: await sim.goalLiters };
+  `);
+  expect(r.goal).toBe(0);
+  expect(Math.abs(r.after - r.before) / r.before).toBeLessThan(1e-5);
+});
+
+test('the goal counter equals the water that left the grid', async ({ page }) => {
+  const r = await inPage<{ goal: number; removed: number }>(page, `
+    const sim = makeSim({ water: (x, y) => (y >= ny - 10 ? 0.3 : 0), drain: true });
+    const before = (await sim.stats()).water;
+    await run(sim, 300);
+    return { goal: await sim.goalLiters, removed: 1000 * (before - (await sim.stats()).water) };
+  `);
+  expect(r.goal).toBeGreaterThan(100);
+  expect(Math.abs(r.goal - r.removed) / r.removed).toBeLessThan(1e-3);
+});
+
+test('loading a scene starts the goal counter at zero', async ({ page }) => {
+  const r = await inPage<number[]>(page, `
+    const { sandbox } = await import('/src/scenes/sandbox.ts');
+    const scene = { ...sandbox('normal'), water: (x, y) => (y >= ny - 10 ? 0.3 : 0) };
+    const sim = makeSim(scene);
+    await run(sim, 30);
+    const counted = await sim.goalLiters;
+    sim.load(scene);
+    return [counted, await sim.goalLiters];
+  `);
+  expect(r[0]).toBeGreaterThan(0);
+  expect(r[1]).toBe(0);
+});

@@ -7,10 +7,11 @@ export function createOverlay(element: HTMLElement) {
   let frames = 0;
   let since = performance.now();
 
-  return (now: number, timing: () => Map<string, number>, timingSupported: boolean) => {
+  /** `status` lines come first, under the fps. */
+  return (now: number, timing: () => Map<string, number>, timingSupported: boolean, status: string[] = []) => {
     frames++;
     if (now - since < 500) return;
-    const lines = [`fps  ${Math.round((frames * 1000) / (now - since))}`];
+    const lines = [`fps  ${Math.round((frames * 1000) / (now - since))}`, ...status];
     if (!timingSupported) {
       lines.push('GPU pass timing not supported');
     } else {
