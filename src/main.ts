@@ -5,12 +5,13 @@ import { initGPU } from './gpu/device';
 import { stepsFor } from './loop';
 import { pick } from './render/camera';
 import { createRenderer } from './render/renderer';
+import { dam } from './scenes/dam';
 import { figure4 } from './scenes/piles';
 import { slope } from './scenes/slope';
-import { params } from './sim/params';
+import { defaults, params } from './sim/params';
 import { Simulator, type Scene } from './sim/simulator';
 
-const scenes: Scene[] = [slope, figure4];
+const scenes: Scene[] = [slope, figure4, dam('low'), dam('medium'), dam('high')];
 
 async function main() {
   const device = await initGPU();
@@ -22,7 +23,10 @@ async function main() {
   const pouringAt = trackPointer(canvas, () => scene);
   const panel = createPanel(document.getElementById('panel')!, scenes.map((s) => s.name), (name) => {
     scene = scenes.find((s) => s.name === name) ?? scene;
+    // Every scene starts from the default parameters plus its own.
+    Object.assign(params, defaults);
     simulator.load(scene);
+    panel.refresh();
   }, () => simulator.wake());
   const timer = new PassTimer(device);
   const overlay = createOverlay(document.getElementById('overlay')!);

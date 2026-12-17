@@ -57,3 +57,25 @@ the GPU also renders and idles between frames instead of running steps back to b
 - Merge passes that touch the same cells (for example the two split passes, or the sand height and
   extrapolation passes). The fixed per-pass cost dominates, so fewer passes is the biggest lever.
 - Dispatch only active tiles (indirect dispatch over a list) instead of letting idle tiles copy themselves.
+
+## Task 5: the dam breaking (Figure 8), 2026-12-17
+
+Same setup and script (`npm run perf`), measured while each dam fails: low after 120 steps,
+medium after 420, high after 1980. Almost the whole sandbox is moving then, so skipping idle tiles
+saves little. **Result: 1.4–1.8 ms per step, still far inside the 8 ms budget.**
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Dam low, washing out, all tiles | 1024 | 1.69 | 1.73 |
+| Dam low, washing out, idle tiles skipped | 1024 | 1.58 | 1.73 |
+| Dam medium, collapsing, all tiles | 1024 | 1.68 | 1.75 |
+| Dam medium, collapsing, idle tiles skipped | 1012 | 1.42 | 1.68 |
+| Dam high, breaking, all tiles | 1024 | 1.72 | 1.78 |
+| Dam high, breaking, idle tiles skipped | 986 | 1.58 | 1.79 |
+
+Per pass during the high dam's break (GPU ms per step, idle tiles skipped): extrapolate boundary 0.38,
+split water 0.36, sand velocity 0.24, evolve deformation 0.18, sand height 0.14, project deformation 0.12,
+water velocity 0.10, friction 0.09, diffuse water 0.07, water height 0.06, active tiles 0.05.
+
+The cost barely depends on what happens in the sandbox: a step costs about the same whether the dam
+stands or breaks, because every pass covers the whole grid and the fixed per-pass cost dominates.

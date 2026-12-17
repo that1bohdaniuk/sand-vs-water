@@ -60,6 +60,9 @@ export const params = {
 
 export type Params = typeof params;
 
+/** The starting values, for scenes to reset to before applying their own. */
+export const defaults: Readonly<Params> = { ...params };
+
 /** Time per substep in seconds. */
 export function substepSeconds(): number {
   return params.stepMs / 1000 / params.waterSubsteps;

@@ -1,5 +1,5 @@
 import { createFields, locate, type FieldName, type Fields, type PairName } from './fields';
-import { lame, maxDiffusion, maxSpeed, params, sandSubstepSeconds, substepSeconds } from './params';
+import { lame, maxDiffusion, maxSpeed, params, sandSubstepSeconds, substepSeconds, type Params } from './params';
 import activeTilesCode from './shaders/active-tiles.wgsl?raw';
 import activityCode from './shaders/activity.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
@@ -18,13 +18,21 @@ import splitHeightCode from './shaders/split-height.wgsl?raw';
 import splitVelocityCode from './shaders/split-velocity.wgsl?raw';
 import velocityCode from './shaders/velocity.wgsl?raw';
 
-/** Heights in metres per cell (x east, y south). `water` starts as pure water, `mixed` inside the sand. */
+/** A rectangle of cells (corners included) that adds water at `rate` cubic metres per second. */
+export type Inlet = { x0: number; y0: number; x1: number; y1: number; rate: number };
+
+/**
+ * Heights in metres per cell (x east, y south). `water` starts as pure water, `mixed` inside the
+ * sand. `params` override the current parameters when the scene loads.
+ */
 export type Scene = {
   name: string;
   terrain?: (x: number, y: number) => number;
   sand?: (x: number, y: number) => number;
   water?: (x: number, y: number) => number;
   mixed?: (x: number, y: number) => number;
+  inlet?: Inlet;
+  params?: Partial<Params>;
 };
 
 export type Stats = { water: number; sand: number; maxSpeed: number; hasNaN: boolean };
@@ -106,6 +114,7 @@ export class Simulator {
   private readonly sequences: Pass[][];
   private readonly parities: Parity[];
   private phase = 0;
+  private inlet?: Inlet;
 
   constructor(private readonly device: GPUDevice) {
     if (params.grid % 8 !== 0) throw new Error('grid must be a multiple of 8 (tile size)');
@@ -113,7 +122,7 @@ export class Simulator {
     const uniform = (size: number) => device.createBuffer({ size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.waterUniforms = uniform(96);
     this.sandUniforms = uniform(96);
-    this.pourUniforms = uniform(32);
+    this.pourUniforms = uniform(48);
 
     const pipeline = (code: string, constants?: Record<string, number>) => device.createComputePipeline({
       layout: 'auto',
@@ -193,6 +202,8 @@ export class Simulator {
       return values;
     };
     this.phase = 0;
+    Object.assign(params, scene.params);
+    this.inlet = scene.inlet;
     const { queue } = this.device;
     queue.writeBuffer(this.fields.H, 0, grid(scene.terrain));
     queue.writeBuffer(this.current('hs'), 0, grid(scene.sand));
@@ -220,16 +231,20 @@ export class Simulator {
 
   /** Adds `volume` cubic metres of water, spread over the cells within `radius` cells of (x, y). */
   addWater(x: number, y: number, radius: number, volume: number): void {
-    this.pour(this.current('hw'), x, y, radius, volume);
+    this.pour(this.current('hw'), { x, y, radius }, volume);
   }
 
   /** Adds `volume` cubic metres of sand, spread over the cells within `radius` cells of (x, y). */
   addSand(x: number, y: number, radius: number, volume: number): void {
-    this.pour(this.current('hs'), x, y, radius, volume);
+    this.pour(this.current('hs'), { x, y, radius }, volume);
   }
 
   step(timing?: StepTiming): void {
     const { queue } = this.device;
+    if (this.inlet) {
+      const { x0, y0, x1, y1, rate } = this.inlet;
+      this.pour(this.current('hw'), { x0, y0, x1, y1 }, (rate * params.stepMs) / 1000);
+    }
     queue.writeBuffer(this.waterUniforms, 0, packUniforms(substepSeconds()));
     queue.writeBuffer(this.sandUniforms, 0, packUniforms(sandSubstepSeconds()));
 
@@ -320,25 +335,37 @@ export class Simulator {
     return values;
   }
 
-  private pour(target: GPUBuffer, x: number, y: number, radius: number, volume: number): void {
+  /** Adds `volume` cubic metres to `target`, spread evenly over a disc or a rectangle of cells. */
+  private pour(
+    target: GPUBuffer,
+    region: { x: number; y: number; radius: number } | { x0: number; y0: number; x1: number; y1: number },
+    volume: number,
+  ): void {
     const n = params.grid;
     const clampCell = (c: number) => Math.min(n - 1, Math.max(0, Math.floor(c)));
-    const cx = clampCell(x);
-    const cy = clampCell(y);
-    const r = Math.max(0, Math.floor(radius));
-
-    // Count the cells inside the grid, so a pour at an edge still adds the full volume.
+    const data = new ArrayBuffer(48);
+    const ints = new Int32Array(data);
     let cells = 0;
-    for (let j = Math.max(0, cy - r); j <= Math.min(n - 1, cy + r); j++) {
-      for (let i = Math.max(0, cx - r); i <= Math.min(n - 1, cx + r); i++) {
-        if ((i - cx) ** 2 + (j - cy) ** 2 <= r * r) cells++;
+    if ('radius' in region) {
+      const cx = clampCell(region.x);
+      const cy = clampCell(region.y);
+      const r = Math.max(0, Math.floor(region.radius));
+      // Count the cells inside the grid, so a pour at an edge still adds the full volume.
+      for (let j = Math.max(0, cy - r); j <= Math.min(n - 1, cy + r); j++) {
+        for (let i = Math.max(0, cx - r); i <= Math.min(n - 1, cx + r); i++) {
+          if ((i - cx) ** 2 + (j - cy) ** 2 <= r * r) cells++;
+        }
       }
+      ints.set([cx, cy, r], 4);
+    } else {
+      const [x0, x1] = [clampCell(region.x0), clampCell(region.x1)].sort((a, b) => a - b);
+      const [y0, y1] = [clampCell(region.y0), clampCell(region.y1)].sort((a, b) => a - b);
+      cells = (x1 - x0 + 1) * (y1 - y0 + 1);
+      ints.set([x0, y0, x1, y1]);
+      new Uint32Array(data, 40, 1)[0] = 1;
     }
-
-    const data = new ArrayBuffer(32);
-    new Int32Array(data, 0, 3).set([cx, cy, r]);
-    new Float32Array(data, 12, 1)[0] = volume / (cells * params.cellSize ** 2);
-    new Uint32Array(data, 16, 2).set([n, params.idleSteps]);
+    new Float32Array(data, 28, 1)[0] = volume / (cells * params.cellSize ** 2);
+    new Uint32Array(data, 32, 2).set([n, params.idleSteps]);
     this.device.queue.writeBuffer(this.pourUniforms, 0, data);
     const group = this.device.createBindGroup({
       layout: this.pourPipeline.getBindGroupLayout(0),

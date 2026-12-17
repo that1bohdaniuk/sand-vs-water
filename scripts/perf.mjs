@@ -21,6 +21,8 @@ try {
     const { params } = await import('/src/sim/params.ts');
     const { figure4 } = await import('/src/scenes/piles.ts');
     const { slope, slopeHeight } = await import('/src/scenes/slope.ts');
+    const { dam } = await import('/src/scenes/dam.ts');
+    const { defaults } = await import('/src/sim/params.ts');
     const device = await initGPU();
     const n = params.grid;
 
@@ -34,12 +36,20 @@ try {
         water: (x, y) => (y < n / 3 ? 0.15 : 0),
       },
     };
+    // Steps to run before measuring: the dams are measured while they break.
+    const warmup = { 'Dam low, washing out': 120, 'Dam medium, collapsing': 420, 'Dam high, breaking': 1980 };
+    scenes['Dam low, washing out'] = dam('low');
+    scenes['Dam medium, collapsing'] = dam('medium');
+    scenes['Dam high, breaking'] = dam('high');
     const out = {};
     for (const [name, scene] of Object.entries(scenes)) for (const skip of [false, true]) {
-      params.skipIdleTiles = skip;
+      Object.assign(params, defaults, { skipIdleTiles: skip });
       const sim = new Simulator(device);
       sim.load(scene);
-      for (let i = 0; i < 120; i++) sim.step();
+      for (let i = 0; i < (warmup[name] ?? 120); i++) {
+        sim.step();
+        if (i % 200 === 199) await device.queue.onSubmittedWorkDone();
+      }
       await device.queue.onSubmittedWorkDone();
 
       // Wall clock: GPU and CPU together, 300 steps back to back.
