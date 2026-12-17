@@ -1,0 +1,81 @@
+import type { Fields } from '../sim/fields';
+import { params } from '../sim/params';
+import { camera } from './camera';
+import code from './surface.wgsl?raw';
+
+export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, fields: Fields) {
+  const context = canvas.getContext('webgpu')!;
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  context.configure({ device, format });
+  const depth = device.createTexture({
+    size: [canvas.width, canvas.height],
+    format: 'depth24plus',
+    usage: GPUTextureUsage.RENDER_ATTACHMENT,
+  }).createView();
+
+  const n = params.grid;
+  const indices = new Uint32Array((n - 1) * (n - 1) * 6);
+  let k = 0;
+  for (let y = 0; y < n - 1; y++) {
+    for (let x = 0; x < n - 1; x++) {
+      const i = y * n + x;
+      indices.set([i, i + n, i + 1, i + 1, i + n, i + n + 1], k);
+      k += 6;
+    }
+  }
+  const indexBuffer = device.createBuffer({ size: indices.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(indexBuffer, 0, indices);
+
+  const uniforms = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const data = new ArrayBuffer(48);
+  new Float32Array(data, 0, 8).set([...camera.eye, camera.sin, camera.cos, camera.tan, camera.near, camera.far]);
+  new Uint32Array(data, 32, 1)[0] = n;
+  new Float32Array(data, 36, 2).set([params.cellSize, params.dryDepth]);
+  device.queue.writeBuffer(uniforms, 0, data);
+
+  const layout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+      { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+    ],
+  });
+  const module = device.createShaderModule({ code });
+  const pipeline = (name: 'ground' | 'water', blend?: GPUBlendState) => device.createRenderPipeline({
+    layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+    vertex: { module, entryPoint: `${name}Vertex` },
+    fragment: { module, entryPoint: `${name}Fragment`, targets: [{ format, blend }] },
+    depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+  });
+  const groundPipeline = pipeline('ground');
+  const waterPipeline = pipeline('water', {
+    color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
+    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+  });
+  const group = device.createBindGroup({
+    layout,
+    entries: [uniforms, fields.H, fields.hw[0]].map((buffer, binding) => ({ binding, resource: { buffer } })),
+  });
+
+  return (timestampWrites?: GPURenderPassTimestampWrites) => {
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view: context.getCurrentTexture().createView(),
+        clearValue: { r: 0.11, g: 0.1, b: 0.09, a: 1 },
+        loadOp: 'clear',
+        storeOp: 'store',
+      }],
+      depthStencilAttachment: { view: depth, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
+      timestampWrites,
+    });
+    pass.setBindGroup(0, group);
+    pass.setIndexBuffer(indexBuffer, 'uint32');
+    for (const p of [groundPipeline, waterPipeline]) {
+      pass.setPipeline(p);
+      pass.drawIndexed(indices.length);
+    }
+    pass.end();
+    device.queue.submit([encoder.finish()]);
+  };
+}

@@ -2,17 +2,19 @@ import { createOverlay } from './debug/overlay';
 import { PassTimer } from './debug/timing';
 import { initGPU } from './gpu/device';
 import { stepsFor } from './loop';
+import { pick } from './render/camera';
+import { createRenderer } from './render/renderer';
+import { slope, slopeHeight } from './scenes/slope';
 import { params } from './sim/params';
 import { Simulator } from './sim/simulator';
 
 async function main() {
   const device = await initGPU();
   const canvas = document.getElementById('view') as HTMLCanvasElement;
-  const context = canvas.getContext('webgpu')!;
-  context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
-
   const simulator = new Simulator(device);
-  simulator.load({ name: 'empty' });
+  simulator.load(slope);
+  const render = createRenderer(device, canvas, simulator.fields);
+  const pouringAt = trackPointer(canvas);
   const timer = new PassTimer(device, ['simulation', 'render'] as const);
   const overlay = createOverlay(document.getElementById('overlay')!);
 
@@ -24,25 +26,39 @@ async function main() {
     const steps = stepsFor(pending);
     // After a hitch, drop the backlog instead of racing to catch up.
     pending = steps === params.maxStepsPerFrame ? 0 : pending - steps * params.stepMs;
-    for (let i = 0; i < steps; i++) simulator.step(timer.writes('simulation'));
+    for (let i = 0; i < steps; i++) {
+      const at = pouringAt();
+      if (at) simulator.addWater(at[0], at[1], params.pourRadius, params.pourPerStep);
+      simulator.step(timer.writes('simulation'));
+    }
 
-    const encoder = device.createCommandEncoder();
-    encoder.beginRenderPass({
-      colorAttachments: [{
-        view: context.getCurrentTexture().createView(),
-        clearValue: { r: 0.55, g: 0.45, b: 0.29, a: 1 },
-        loadOp: 'clear',
-        storeOp: 'store',
-      }],
-      timestampWrites: timer.writes('render'),
-    }).end();
-    device.queue.submit([encoder.finish()]);
+    render(timer.writes('render'));
 
     timer.collect();
     overlay(now, timer.ms, timer.supported);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+}
+
+/** Returns the sandbox position under the held mouse button, or null. */
+function trackPointer(canvas: HTMLCanvasElement) {
+  let at: [number, number] | null = null;
+  const update = (event: PointerEvent) => {
+    const box = canvas.getBoundingClientRect();
+    const sx = ((event.clientX - box.left) / box.width) * 2 - 1;
+    const sy = 1 - ((event.clientY - box.top) / box.height) * 2;
+    // Mesh vertices sit at cell centres, half a cell in from the cell's corner.
+    at = event.buttons & 1 ? pick(sx, sy, (x, y) => slopeHeight(x - 0.5, y - 0.5)) : null;
+  };
+  canvas.addEventListener('pointerdown', (event) => {
+    canvas.setPointerCapture(event.pointerId);
+    update(event);
+  });
+  canvas.addEventListener('pointermove', update);
+  canvas.addEventListener('pointerup', () => (at = null));
+  canvas.addEventListener('pointercancel', () => (at = null));
+  return () => at;
 }
 
 // initGPU already puts a message on screen; this keeps the reason in the console too.
