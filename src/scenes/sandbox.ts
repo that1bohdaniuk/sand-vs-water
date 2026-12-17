@@ -15,6 +15,9 @@ const drops: Record<Difficulty, () => number> = {
  * and counts towards the water team's goal. The difficulty sets how far the ground falls.
  * Values are read from `gameplay` each time the scene loads, so the debug panel's changes apply
  * on Reset.
+ *
+ * Water soaks into the sand at a limited rate instead of at once (params.soakInstantly), so water
+ * the water team pours runs over the wet sand instead of vanishing into it.
  */
 export function sandbox(difficulty: Difficulty): Scene {
   return {
@@ -24,5 +27,6 @@ export function sandbox(difficulty: Difficulty): Scene {
     // φ = mixed / (mixed + sand), so mixed = sand · φ / (1 - φ).
     mixed: () => (gameplay.bedDepth * gameplay.startSaturation) / (1 - gameplay.startSaturation),
     drain: true,
+    params: { soakInstantly: false },
   };
 }

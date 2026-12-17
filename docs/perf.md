@@ -131,3 +131,31 @@ saves about a quarter of the time there.
 | Dam high, breaking, idle tiles skipped | 421 | 1.73 | 1.97 |
 
 Per pass while the high dam breaks (GPU ms per step, idle tiles skipped): split water 0.42, extrapolate boundary 0.33, sand velocity 0.28, evolve deformation 0.20, project deformation 0.18, sand height 0.16, friction 0.14, water velocity 0.10, water height 0.06, diffuse water 0.06, active tiles 0.04.
+
+## Limited soaking on the sandbox, 2026-12-17
+
+Water can now soak into sand at a limited rate (`params.soakInstantly = false`, used by the sandbox
+scenes), so it runs over the sand. The activity pass also reads the heights, to keep a tile awake
+while standing water still soaks in, and the water velocity pass reads the sand. A new row measures
+the sandbox with a 50 L/s stream running down its whole length. **Result: 1.8–3.3 ms per step,
+about 0.3 ms more than before, still well inside the 8 ms budget.** On the flowing sandbox every
+tile is awake, so skipping idle tiles saves nothing there.
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Figure 4 piles, all tiles | 975 | 3.05 | 2.86 |
+| Figure 4 piles, idle tiles skipped | 474 | 2.30 | 2.31 |
+| Slope, dry, all tiles | 975 | 3.07 | 2.92 |
+| Slope, dry, idle tiles skipped | 0 | 1.92 | 1.76 |
+| Slope under sand and flowing water, all tiles | 975 | 2.93 | 2.72 |
+| Slope under sand and flowing water, idle tiles skipped | 535 | 2.33 | 2.26 |
+| Dam low, washing out, all tiles | 975 | 3.17 | 2.86 |
+| Dam low, washing out, idle tiles skipped | 546 | 2.26 | 2.25 |
+| Dam medium, collapsing, all tiles | 975 | 3.08 | 2.81 |
+| Dam medium, collapsing, idle tiles skipped | 429 | 2.22 | 2.13 |
+| Dam high, breaking, all tiles | 975 | 3.31 | 2.86 |
+| Dam high, breaking, idle tiles skipped | 421 | 2.20 | 2.30 |
+| Sandbox normal, stream reaching the far end, all tiles | 975 | 2.86 | 2.65 |
+| Sandbox normal, stream reaching the far end, idle tiles skipped | 975 | 2.83 | 2.64 |
+
+Per pass on the flowing sandbox (GPU ms per step): split water 0.54, sand velocity 0.42, evolve deformation 0.33, extrapolate boundary 0.25, project deformation 0.23, sand height 0.22, water velocity 0.21, friction 0.18, diffuse water 0.11, water height 0.10, active tiles 0.05, drain 0.01.

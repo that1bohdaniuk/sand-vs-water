@@ -20,7 +20,7 @@ test('the ground drops 0.10, 0.30 and 0.60 m from the top row to the far row', a
   }
 });
 
-test('the sand bed starts 0.25 m deep at saturation 0.10', async ({ page }) => {
+test('the sand bed starts 0.25 m deep at saturation 0.25, the stickiest', async ({ page }) => {
   const r = await inPage<{ phi: number[]; depth: number[]; sandCells: number }>(page, `
     const { sandbox } = await import('/src/scenes/sandbox.ts');
     const sim = makeSim(sandbox('normal'));
@@ -38,8 +38,8 @@ test('the sand bed starts 0.25 m deep at saturation 0.10', async ({ page }) => {
   expect(r.sandCells).toBe(104 * 600);
   expect(r.depth[0]).toBeCloseTo(0.25, 6);
   expect(r.depth[1]).toBeCloseTo(0.25, 6);
-  expect(Math.abs(r.phi[0] - 0.1)).toBeLessThanOrEqual(0.01);
-  expect(Math.abs(r.phi[1] - 0.1)).toBeLessThanOrEqual(0.01);
+  expect(Math.abs(r.phi[0] - 0.25)).toBeLessThanOrEqual(0.01);
+  expect(Math.abs(r.phi[1] - 0.25)).toBeLessThanOrEqual(0.01);
 });
 
 type Still = { sandSpeed: number; waterSpeed: number; seepSpeed: number; darcy: number; sandChange: number; goal: number };
@@ -163,4 +163,67 @@ test('loading a scene starts the goal counter at zero', async ({ page }) => {
   `);
   expect(r[0]).toBeGreaterThan(0);
   expect(r[1]).toBe(0);
+});
+
+test('on the sandbox, standing water soaks in at the limited rate, faster when deeper', async ({ page }) => {
+  const r = await inPage<{ rates: number[]; expected: number[]; water: number[] }>(page, `
+    const { sandbox } = await import('/src/scenes/sandbox.ts');
+    const rates = [], expected = [], water = [];
+    for (const depth of [0.002, 0.05]) {
+      // Flat ground, so the film stays put and only soaks in.
+      const sim = makeSim({ ...sandbox('normal'), terrain: () => 0, water: () => depth, drain: false });
+      const before = await sim.readField('hwMixed');
+      const start = (await sim.stats()).water;
+      await run(sim, 60);
+      const after = await sim.readField('hwMixed');
+      rates.push((after[nx * 300 + 50] - before[nx * 300 + 50]) / 1);
+      // Over one second the film thins a little, so take the rate at its mean depth.
+      expected.push(params.infiltration * (1 + depth / params.infiltrationDepth));
+      water.push(Math.abs((await sim.stats()).water - start) / start);
+    }
+    return { rates, expected, water };
+  `);
+  console.log('soak rates', JSON.stringify(r));
+  r.rates.forEach((rate, k) => expect(Math.abs(rate - r.expected[k]) / r.expected[k]).toBeLessThan(0.05));
+  expect(r.rates[1]).toBeGreaterThan(3 * r.rates[0]);
+  for (const w of r.water) expect(w).toBeLessThan(1e-3);
+});
+
+test('a stream a water team can pour runs down normal and scores', async ({ page }) => {
+  test.setTimeout(180_000);
+  const r = await inPage<{ goal: number; poured: number }>(page, `
+    const { sandbox } = await import('/src/scenes/sandbox.ts');
+    const sim = makeSim(sandbox('normal'));
+    // 5 L/s, about what two water players bring from the tap, for the 180 s flood phase.
+    for (let s = 0; s < 180 * 60; s++) {
+      sim.addWater(nx / 2, 6, 4, 0.005 / 60);
+      sim.step();
+      if (s % 300 === 299) await new Promise((r) => setTimeout(r, 0));
+    }
+    return { goal: await sim.goalLiters, poured: 900 };
+  `);
+  console.log('undefended stream', JSON.stringify(r));
+  expect(r.goal).toBeGreaterThan(50);
+  expect(r.goal).toBeLessThan(r.poured);
+});
+
+test('a sand wall holds back surface water that has not soaked it', async ({ page }) => {
+  test.setTimeout(120_000);
+  const r = await inPage<{ past: number; upstream: number }>(page, `
+    const { sandbox } = await import('/src/scenes/sandbox.ts');
+    const { gameplay } = await import('/src/sim/params.ts');
+    const base = sandbox('normal');
+    // A 0.2 m ridge across the strip, and 20 L/s arriving above it for 60 s: far from overtopping.
+    const ridge = (y) => Math.max(0, 0.2 - 0.5 * Math.max(0, Math.abs(y + 0.5 - 150) - 3) * params.cellSize);
+    const sand = (x, y) => gameplay.bedDepth + ridge(y);
+    const phi = gameplay.startSaturation;
+    const sim = makeSim({ ...base, sand, mixed: (x, y) => sand(x, y) * phi / (1 - phi), inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 3, rate: 0.02 } });
+    await run(sim, 3600);
+    const hw = await sim.readField('hw');
+    let past = 0, upstream = 0;
+    hw.forEach((d, i) => { if (Math.floor(i / nx) > 165) past = Math.max(past, d); else if (Math.floor(i / nx) < 140) upstream = Math.max(upstream, d); });
+    return { past, upstream };
+  `);
+  expect(r.upstream).toBeGreaterThan(1e-3);
+  expect(r.past).toBeLessThan(1e-4);
 });

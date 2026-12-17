@@ -16,7 +16,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   let i = index(i32(id.x), i32(id.y));
   let total = hw[i] + hm[i];
-  let mixed = min(total, hs[i]);
+  let mixed = soaked(hs[i], hw[i], hm[i]);
   hmOut[i] = mixed;
   // The paper only states hwMixed. Pure water is the rest, so no water appears or vanishes.
   hwOut[i] = total - mixed;

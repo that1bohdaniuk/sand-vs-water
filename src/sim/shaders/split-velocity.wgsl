@@ -9,8 +9,8 @@
 @group(0) @binding(7) var<storage, read_write> velMOut: array<vec2f>;
 
 // How much water becomes water inside sand in cell i (negative: it leaves the sand).
-fn soaked(i: u32) -> f32 {
-  return min(hw[i] + hm[i], hs[i]) - hm[i];
+fn moved(i: u32) -> f32 {
+  return soaked(hs[i], hw[i], hm[i]) - hm[i];
 }
 
 // New (pure, mixed) speeds on the face between cells a and b. Water that changes layer takes
@@ -19,7 +19,7 @@ fn soaked(i: u32) -> f32 {
 fn exchange(a: u32, b: u32, axis: u32) -> vec2f {
   let uw = velW[a][axis];
   let um = velM[a][axis];
-  let moved = 0.5 * (soaked(a) + soaked(b));
+  let moved = 0.5 * (moved(a) + moved(b));
   if (moved > 0.0) {
     let mixed = 0.5 * (hm[a] + hm[b]);
     let total = mixed + moved;

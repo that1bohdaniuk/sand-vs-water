@@ -11,7 +11,9 @@ override layer: u32;
 // Pure water pressing on the layer from above: zero for pure water itself.
 @group(0) @binding(4) var<storage, read> above: array<f32>;
 @group(0) @binding(5) var<storage, read> vel: array<vec2f>;
-@group(0) @binding(6) var<storage, read_write> velOut: array<vec2f>;
+// The sand, which pure water stands on when soaking is limited (see soaked in common.wgsl).
+@group(0) @binding(6) var<storage, read> sand: array<f32>;
+@group(0) @binding(7) var<storage, read_write> velOut: array<vec2f>;
 
 // Pure water weighs on sand by the ratio of densities (Eq. 6).
 fn aboveWeight() -> f32 {
@@ -22,7 +24,13 @@ fn aboveWeight() -> f32 {
   }
 }
 
-fn bottom(i: u32) -> f32 { return ground[i] + below[i]; }
+// With the paper's instant soaking, pure water only exists over sand that is full of water, so it
+// stands on the water inside the sand. With limited soaking it can lie on sand that still has room,
+// and then it stands on the sand's surface: otherwise it would flow through walls.
+fn bottom(i: u32) -> f32 {
+  if (layer == 0u && P.soakInstantly == 0.0) { return ground[i] + sand[i]; }
+  return ground[i] + below[i];
+}
 fn top(i: u32) -> f32 { return bottom(i) + h[i]; }
 // The height whose slope drives the layer: H + hw + hwMixed for water, H + hs + ρw/ρs·hw for sand.
 fn level(i: u32) -> f32 { return top(i) + aboveWeight() * above[i]; }

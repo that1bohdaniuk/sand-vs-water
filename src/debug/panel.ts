@@ -15,6 +15,8 @@ const sliders: Slider<typeof params>[] = [
   { key: 'youngsModulus', label: 'Stiffness E Pa', min: 5000, max: 100000, step: 1000 },
   { key: 'exchange', label: 'Water drags sand c_e', min: 100, max: 1e7, step: 0, log: true },
   { key: 'diffusion', label: 'Seepage c_d', min: 0, max: maxDiffusion(), step: 0.0005 },
+  { key: 'infiltration', label: 'Soak rate m/s (sandbox)', min: 1e-6, max: 1e-3, step: 0, log: true },
+  { key: 'infiltrationDepth', label: 'Soak doubles at depth m', min: 0.001, max: 0.1, step: 0, log: true },
   { key: 'sandDensity', label: 'Sand density kg/m³', min: 1100, max: 2600, step: 10 },
   { key: 'gravity', label: 'Gravity m/s²', min: 1, max: 20, step: 0.01 },
   { key: 'pourPerStep', label: 'Pour amount m³', min: 0.002, max: 0.1, step: 0.002 },

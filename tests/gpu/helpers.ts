@@ -27,6 +27,9 @@ export async function setup(page: Page, grid?: Grid) {
     const plasticity = (await import('/src/sim/shaders/plasticity.wgsl?raw')).default;
     const device = await initGPU();
     const { params } = paramsModule;
+    // The page also runs the game, whose starting scene sets parameters of its own.
+    Object.assign(params, paramsModule.defaults);
+    Object.assign(paramsModule.gameplay, paramsModule.gameplayDefaults);
     const useGrid = (width: number, height: number) => {
       Object.assign(params, { gridWidth: width, gridHeight: height });
       Object.assign(window, { nx: width, ny: height });

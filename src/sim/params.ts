@@ -32,6 +32,15 @@ export const params = {
   friction: 0.6,
   /** c_e: how strongly water inside sand drags the sand along, kg/(m³·s) (paper §3.4.2). */
   exchange: 1e5,
+  /**
+   * The paper's sand takes up pure water at once, up to its own height. Without that, pure water
+   * soaks in at `infiltration` m/s, faster under deeper water, and can run over damp sand.
+   */
+  soakInstantly: true,
+  /** How fast pure water soaks into sand that has room for it, m/s, under a thin film. */
+  infiltration: 2e-5,
+  /** Standing water this deep doubles the soak rate: deeper water presses in harder (Darcy). */
+  infiltrationDepth: 0.01,
   /** c_d: how fast water spreads through sand, m²/s (paper §3.4.1). At most maxDiffusion(). */
   diffusion: 0.002,
 
@@ -79,8 +88,11 @@ export const defaults: Readonly<Params> = { ...params };
 export const gameplay = {
   /** Depth of the sand bed that covers the whole sandbox at the start, metres. */
   bedDepth: 0.25,
-  /** Starting saturation φ = water / (water + sand) of the bed: damp, as after rain. */
-  startSaturation: 0.1,
+  /**
+   * Starting saturation φ = water / (water + sand) of the bed: wet, as after rain, and at the
+   * stickiest point of the cohesion curve (φ2). Above φ3 = 0.33 sand loses all cohesion.
+   */
+  startSaturation: 0.25,
   /** How far the ground falls from the top row to the far row, metres, per difficulty. */
   dropEasy: 0.1,
   dropNormal: 0.3,

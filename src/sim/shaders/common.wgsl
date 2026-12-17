@@ -25,6 +25,9 @@ struct Params {
   idleSpeed: f32,
   idleSteps: f32,
   skipIdleTiles: f32,
+  infiltration: f32,
+  infiltrationDepth: f32,
+  soakInstantly: f32,
 }
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -55,6 +58,22 @@ fn clampedIndex(x: i32, y: i32) -> u32 {
 // One step towards the east face's neighbour (axis 0) or the south face's (axis 1).
 fn across(axis: u32) -> vec2i {
   return select(vec2i(0, 1), vec2i(1, 0), axis == 0u);
+}
+
+// Water inside sand after pure water soaks in. The paper fills sand up to its own height at once
+// (§4.1.2, `soakInstantly`). Otherwise pure water soaks in at `infiltration` metres per second
+// (zero during sand substeps), faster under deeper water, so it can run over wet sand before the
+// sand takes it up. Water that no longer fits in the sand leaves it at once either way.
+fn soaked(hs: f32, hw: f32, hm: f32) -> f32 {
+  let full = min(hw + hm, hs);
+  if (P.soakInstantly != 0.0) { return full; }
+  let rate = P.infiltration * (1.0 + hw / P.infiltrationDepth);
+  return min(full, hm + rate * P.dt);
+}
+
+// Whether pure water in a cell is still soaking into the sand under it.
+fn soaking(hs: f32, hw: f32, hm: f32) -> bool {
+  return P.soakInstantly == 0.0 && hw > P.dryDepth && hm < hs - P.dryDepth;
 }
 
 // 1 for each 8x8 tile simulated this step (see activity.wgsl).

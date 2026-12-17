@@ -75,12 +75,16 @@ type Parity = Record<PairName, number>;
 /** Bytes of common.wgsl's Params, rounded up to a multiple of 16. */
 const uniformBytes = 112;
 
-/** The shader parameters (common.wgsl's Params) for a grid of `width` x `height` cells and a time step of `dt` seconds. */
-export function packUniforms(dt: number, width = params.gridWidth, height = params.gridHeight): ArrayBuffer {
+/**
+ * The shader parameters (common.wgsl's Params) for a grid of `width` x `height` cells and a time
+ * step of `dt` seconds. Water and sand substeps both split water between the layers; only water
+ * substeps soak water in (`soak`), so it soaks for the elapsed time once, not twice.
+ */
+export function packUniforms(dt: number, width = params.gridWidth, height = params.gridHeight, soak = true): ArrayBuffer {
   const data = new ArrayBuffer(uniformBytes);
   new Uint32Array(data, 0, 2).set([width, height]);
   const { shear, lambda } = lame();
-  new Float32Array(data, 8, 23).set([
+  new Float32Array(data, 8, 26).set([
     dt,
     params.cellSize,
     params.gravity,
@@ -105,6 +109,9 @@ export function packUniforms(dt: number, width = params.gridWidth, height = para
     params.idleSpeed,
     params.idleSteps,
     params.skipIdleTiles ? 1 : 0,
+    soak ? params.infiltration : 0,
+    params.infiltrationDepth,
+    params.soakInstantly ? 1 : 0,
   ]);
   return data;
 }
@@ -160,7 +167,7 @@ export class Simulator {
 
     // Which tiles to simulate this step.
     const tiles: PassSpec[] = [
-      { ...spec('active tiles', pipeline(activityCode), ['velW', 'velM', 'velS'], [activity]), idleAware: false },
+      { ...spec('active tiles', pipeline(activityCode), ['velW', 'velM', 'velS', 'hs', 'hw', 'hwMixed'], [activity]), idleAware: false },
       { ...spec('active tiles', pipeline(activeTilesCode), [activity], [active]), over: 'tiles', idleAware: false },
     ];
     // Algorithm 1 of the paper, one water substep. Pass names group the paper's steps for timing.
@@ -169,14 +176,14 @@ export class Simulator {
       spec('water height', height, ['hw', 'velW'], ['hw']),
       spec('water height', height, ['hwMixed', 'velM'], ['hwMixed']),
       ...split,
-      spec('water velocity', velocity[0], [H, 'hwMixed', 'hw', zero, 'velW'], ['velW']),
-      spec('water velocity', velocity[1], [H, zero, 'hwMixed', 'hw', 'velM'], ['velM']),
+      spec('water velocity', velocity[0], [H, 'hwMixed', 'hw', zero, 'velW', 'hs'], ['velW']),
+      spec('water velocity', velocity[1], [H, zero, 'hwMixed', 'hw', 'velM', 'hs'], ['velM']),
     ];
     // The `for i ← 1 to T` loop, with a sand time step of 1/T.
     const sandSubstep = [
       spec('extrapolate boundary', pipeline(extrapolateCode), ['hs', 'velS', 'deform'], ['velS', 'deform'], sand),
       spec('sand height', pipeline(sandHeightCode), ['hs', 'velS', 'deform'], ['hs', 'deform'], sand),
-      spec('sand velocity', velocity[2], [H, zero, 'hs', 'hw', 'velS'], ['velS'], sand),
+      spec('sand velocity', velocity[2], [H, zero, 'hs', 'hw', 'velS', 'hs'], ['velS'], sand),
       spec('sand velocity', pipeline(exchangeCode), ['hs', 'hwMixed', 'velS', 'velM'], ['velS', 'velM'], sand),
       spec('project deformation', pipeline(projectStressCode), ['hs', 'hw', 'hwMixed', 'deform'], ['deform', stress], sand),
       spec('evolve deformation', pipeline(internalForceCode), ['hs', stress, 'velS'], ['velS'], sand),
@@ -278,7 +285,7 @@ export class Simulator {
       this.pour(this.current('hw'), { x0, y0, x1, y1 }, (rate * params.stepMs) / 1000);
     }
     queue.writeBuffer(this.waterUniforms, 0, packUniforms(substepSeconds(), this.width, this.height));
-    queue.writeBuffer(this.sandUniforms, 0, packUniforms(sandSubstepSeconds(), this.width, this.height));
+    queue.writeBuffer(this.sandUniforms, 0, packUniforms(sandSubstepSeconds(), this.width, this.height, false));
 
     const encoder = this.device.createCommandEncoder();
     const passes = this.drain ? [this.drainPasses[this.phase], ...this.sequences[this.phase]] : this.sequences[this.phase];

@@ -22,6 +22,7 @@ try {
     const { figure4 } = await import('/src/scenes/piles.ts');
     const { slope, slopeHeight } = await import('/src/scenes/slope.ts');
     const { dam } = await import('/src/scenes/dam.ts');
+    const { sandbox } = await import('/src/scenes/sandbox.ts');
     const { defaults } = await import('/src/sim/params.ts');
     const device = await initGPU();
 
@@ -36,10 +37,12 @@ try {
       },
     };
     // Steps to run before measuring: the dams are measured while they break.
-    const warmup = { 'Dam low, washing out': 120, 'Dam medium, collapsing': 420, 'Dam high, breaking': 1200 };
+    const warmup = { 'Dam low, washing out': 120, 'Dam medium, collapsing': 420, 'Dam high, breaking': 1200, 'Sandbox normal, stream reaching the far end': 1800 };
     scenes['Dam low, washing out'] = dam('low');
     scenes['Dam medium, collapsing'] = dam('medium');
     scenes['Dam high, breaking'] = dam('high');
+    // Water soaks in slowly here, so a 50 L/s stream from the top runs over the sand to the far end.
+    scenes['Sandbox normal, stream reaching the far end'] = { ...sandbox('normal'), inlet: { x0: 46, y0: 0, x1: 57, y1: 3, rate: 0.05 } };
     const out = {};
     for (const [name, scene] of Object.entries(scenes)) for (const skip of [false, true]) {
       Object.assign(params, defaults, { skipIdleTiles: skip });
