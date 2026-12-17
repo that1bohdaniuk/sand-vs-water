@@ -13,7 +13,8 @@ export class PassTimer {
   private slots: string[] = [];
   private busy = false;
   private totals = new Map<string, number>();
-  private frames = 0;
+  /** Per name, how many measured frames included it. */
+  private frames = new Map<string, number>();
 
   constructor(private readonly device: GPUDevice) {
     if (!device.features.has('timestamp-query')) return;
@@ -39,9 +40,7 @@ export class PassTimer {
     const names = this.slots;
     this.slots = [];
     const { querySet, resolveBuffer, readBuffer } = this;
-    if (!querySet || !resolveBuffer || !readBuffer || this.busy) return;
-    this.frames++;
-    if (names.length === 0) return;
+    if (!querySet || !resolveBuffer || !readBuffer || this.busy || names.length === 0) return;
 
     const encoder = this.device.createCommandEncoder();
     encoder.resolveQuerySet(querySet, 0, names.length * 2, resolveBuffer, 0);
@@ -55,6 +54,7 @@ export class PassTimer {
         const ms = Number(times[2 * k + 1] - times[2 * k]) / 1e6;
         this.totals.set(name, (this.totals.get(name) ?? 0) + ms);
       });
+      for (const name of new Set(names)) this.frames.set(name, (this.frames.get(name) ?? 0) + 1);
       readBuffer.unmap();
       this.busy = false;
     }, () => {
@@ -62,11 +62,11 @@ export class PassTimer {
     });
   }
 
-  /** Average milliseconds per measured frame for each name since the last call, then starts over. */
+  /** Average milliseconds per frame that measured each name, since the last call; then starts over. */
   takeAverages(): Map<string, number> {
-    const averages = new Map([...this.totals].map(([name, total]) => [name, total / Math.max(1, this.frames)]));
+    const averages = new Map([...this.totals].map(([name, total]) => [name, total / (this.frames.get(name) ?? 1)]));
     this.totals = new Map();
-    this.frames = 0;
+    this.frames = new Map();
     return averages;
   }
 }

@@ -21,6 +21,12 @@ fn vCentre(x: i32, y: i32) -> f32 { return 0.5 * (v(x, y) + v(x, y - 1)); }
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= P.n || id.y >= P.n) { return; }
+  // Idle tile: keep every value (the other buffer of each pair must match).
+  if (!tileActive(i32(id.x), i32(id.y))) {
+    let c = index(i32(id.x), i32(id.y));
+    deformOut[c] = deform[c];
+    return;
+  }
   let x = i32(id.x);
   let y = i32(id.y);
   let i = index(x, y);

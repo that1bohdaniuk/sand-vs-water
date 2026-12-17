@@ -45,6 +45,13 @@ export const params = {
   phi2: 0.25,
   phi3: 0.33,
 
+  /** Simulate only 8x8 tiles where something moves, plus a margin of one tile (design spec). */
+  skipIdleTiles: true,
+  /** A tile counts as moving while any speed in it is above this, m/s. */
+  idleSpeed: 1e-3,
+  /** Steps a tile keeps being simulated after it stops moving. */
+  idleSteps: 60,
+
   /** Water or sand added per step while the mouse is held, in cubic metres. */
   pourPerStep: 0.02,
   /** Radius of the pour, in cells. */

@@ -18,15 +18,16 @@ async function main() {
   const simulator = new Simulator(device);
   let scene = slope;
   simulator.load(scene);
-  const render = createRenderer(device, canvas, simulator.fields);
+  const render = createRenderer(device, canvas, simulator);
   const pouringAt = trackPointer(canvas, () => scene);
   const panel = createPanel(document.getElementById('panel')!, scenes.map((s) => s.name), (name) => {
     scene = scenes.find((s) => s.name === name) ?? scene;
     simulator.load(scene);
-  });
+  }, () => simulator.wake());
   const timer = new PassTimer(device);
   const overlay = createOverlay(document.getElementById('overlay')!);
 
+  let frames = 0;
   let last = performance.now();
   let pending = 0;
   function frame(now: number) {
@@ -35,11 +36,13 @@ async function main() {
     const steps = stepsFor(pending);
     // After a hitch, drop the backlog instead of racing to catch up.
     pending = steps === params.maxStepsPerFrame ? 0 : pending - steps * params.stepMs;
+    // Alternate frames time the whole step (accurate) and each pass (for the breakdown).
+    const wholeStep = frames++ % 2 === 0;
     for (let i = 0; i < steps; i++) {
       const at = pouringAt();
       if (at && panel.brush === 'sand') simulator.addSand(at[0], at[1], params.pourRadius, params.pourPerStep);
       if (at && panel.brush === 'water') simulator.addWater(at[0], at[1], params.pourRadius, params.pourPerStep);
-      simulator.step(timer.writes);
+      simulator.step(wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes });
     }
 
     render(timer.writes('render'));

@@ -1,4 +1,8 @@
-/** Top-left readout: frames per second, GPU time per frame and per simulation pass, twice a second. */
+/**
+ * Top-left readout, twice a second: frames per second, GPU time for rendering and for the whole
+ * simulation, then the simulation's passes. Chrome rounds pass timestamps to 0.1 ms, so the
+ * per-pass list is approximate; `npm run perf` measures it exactly.
+ */
 export function createOverlay(element: HTMLElement) {
   let frames = 0;
   let since = performance.now();
@@ -11,10 +15,12 @@ export function createOverlay(element: HTMLElement) {
       lines.push('GPU pass timing not supported');
     } else {
       const ms = timing();
-      const render = ms.get('render') ?? 0;
-      ms.delete('render');
-      const simulation = [...ms.values()].reduce((a, b) => a + b, 0);
-      lines.push(`render  ${render.toFixed(2)} ms`, `simulation  ${simulation.toFixed(2)} ms`);
+      const take = (name: string) => {
+        const t = ms.get(name) ?? 0;
+        ms.delete(name);
+        return t;
+      };
+      lines.push(`render  ${take('render').toFixed(2)} ms`, `simulation  ${take('simulation').toFixed(2)} ms`, 'per pass (approx.):');
       for (const [name, t] of [...ms].sort((a, b) => b[1] - a[1])) lines.push(`  ${name}  ${t.toFixed(2)}`);
     }
     element.textContent = lines.join('\n');

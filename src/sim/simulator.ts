@@ -1,5 +1,7 @@
-import { createFields, locate, type FieldName, type Fields } from './fields';
+import { createFields, locate, type FieldName, type Fields, type PairName } from './fields';
 import { lame, maxDiffusion, maxSpeed, params, sandSubstepSeconds, substepSeconds } from './params';
+import activeTilesCode from './shaders/active-tiles.wgsl?raw';
+import activityCode from './shaders/activity.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
 import deformCode from './shaders/deform.wgsl?raw';
 import diffuseCode from './shaders/diffuse.wgsl?raw';
@@ -27,18 +29,44 @@ export type Scene = {
 
 export type Stats = { water: number; sand: number; maxSpeed: number; hasNaN: boolean };
 
-/** Gives timestamp writes for a named pass, or nothing when that pass isn't being timed. */
-export type Profiler = (name: string) => GPUComputePassTimestampWrites | undefined;
+/**
+ * How to time a step: each pass on its own (gives timestamp writes per pass name), or the whole
+ * step as one span. Chrome rounds timestamps to 0.1 ms unless its WebGPU developer features are
+ * on, so only the whole-step span is accurate in a normal browser.
+ */
+export type StepTiming =
+  | { perPass: (name: string) => GPUComputePassTimestampWrites | undefined }
+  | { whole: GPUComputePassTimestampWrites | undefined };
 
-/** One compute dispatch: it writes to scratch buffers, which are then copied over `targets`. */
-type Pass = { name: string; pipeline: GPUComputePipeline; group: GPUBindGroup; copies: [GPUBuffer, GPUBuffer][] };
+/** A field a pass reads or writes: one of a pair, or a single buffer. */
+type Ref = PairName | GPUBuffer;
+
+/**
+ * One compute dispatch. It reads the current buffer of each pair in `inputs` and writes the other
+ * buffer of each pair in `outputs`, which then becomes current. Single buffers are used as they are.
+ */
+type PassSpec = {
+  name: string;
+  pipeline: GPUComputePipeline;
+  inputs: Ref[];
+  outputs: Ref[];
+  uniforms: GPUBuffer;
+  /** One thread per cell, or per 8x8 tile. */
+  over?: 'cells' | 'tiles';
+  /** Whether the pass leaves idle tiles alone (and so binds the active-tile flags). */
+  idleAware?: boolean;
+};
+
+type Pass = { name: string; pipeline: GPUComputePipeline; groups: GPUBindGroup[]; workgroups: number };
+
+type Parity = Record<PairName, number>;
 
 /** The shader parameters (common.wgsl's Params) for a time step of `dt` seconds. */
 export function packUniforms(dt: number): ArrayBuffer {
   const data = new ArrayBuffer(96);
   new Uint32Array(data, 0, 1)[0] = params.grid;
   const { shear, lambda } = lame();
-  new Float32Array(data, 4, 20).set([
+  new Float32Array(data, 4, 23).set([
     dt,
     params.cellSize,
     params.gravity,
@@ -60,6 +88,9 @@ export function packUniforms(dt: number): ArrayBuffer {
     shear,
     lambda,
     params.stressDepth,
+    params.idleSpeed,
+    params.idleSteps,
+    params.skipIdleTiles ? 1 : 0,
   ]);
   return data;
 }
@@ -71,11 +102,13 @@ export class Simulator {
   private readonly sandUniforms: GPUBuffer;
   private readonly pourUniforms: GPUBuffer;
   private readonly pourPipeline: GPUComputePipeline;
-  private readonly pours: { water: GPUBindGroup; sand: GPUBindGroup };
-  private readonly water: Pass[];
-  private readonly sand: Pass[];
+  /** The step's passes, prepared for both buffer arrangements: steps alternate between them. */
+  private readonly sequences: Pass[][];
+  private readonly parities: Parity[];
+  private phase = 0;
 
   constructor(private readonly device: GPUDevice) {
+    if (params.grid % 8 !== 0) throw new Error('grid must be a multiple of 8 (tile size)');
     this.fields = createFields(device);
     const uniform = (size: number) => device.createBuffer({ size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.waterUniforms = uniform(96);
@@ -86,58 +119,70 @@ export class Simulator {
       layout: 'auto',
       compute: { module: device.createShaderModule({ code: common + plasticity + code }), constants },
     });
-    const bind = (p: GPUComputePipeline, buffers: GPUBuffer[]) => device.createBindGroup({
-      layout: p.getBindGroupLayout(0),
-      entries: buffers.map((buffer, binding) => ({ binding, resource: { buffer } })),
-    });
-    const { scratch, zero, deform, stress } = this.fields;
-    const pass = (name: string, p: GPUComputePipeline, inputs: GPUBuffer[], targets: GPUBuffer[], uniforms = this.waterUniforms): Pass => ({
-      name,
-      pipeline: p,
-      group: bind(p, [uniforms, ...inputs, ...scratch.slice(0, targets.length)]),
-      copies: targets.map((target, k) => [scratch[k], target]),
-    });
+    const { H, zero, stress, activity, active } = this.fields;
+    const water = this.waterUniforms;
+    const sand = this.sandUniforms;
+    const spec = (name: string, p: GPUComputePipeline, inputs: Ref[], outputs: Ref[], uniforms = water): PassSpec =>
+      ({ name, pipeline: p, inputs, outputs, uniforms });
 
-    const { H, hs, hw, hwMixed: hm } = this.fields.height;
-    const { w: velW, wMixed: velM, s: velS } = this.fields.velocity;
     const height = pipeline(heightCode);
     const velocity = [0, 1, 2].map((layer) => pipeline(velocityCode, { layer }));
     const split = [
-      pass('split water', pipeline(splitVelocityCode), [hs, hw, hm, velW, velM], [velW, velM]),
-      pass('split water', pipeline(splitHeightCode), [hs, hw, hm], [hw, hm]),
+      spec('split water', pipeline(splitVelocityCode), ['hs', 'hw', 'hwMixed', 'velW', 'velM'], ['velW', 'velM']),
+      spec('split water', pipeline(splitHeightCode), ['hs', 'hw', 'hwMixed'], ['hw', 'hwMixed']),
     ];
-    const sand = this.sandUniforms;
+    const sandSplit = split.map((p) => ({ ...p, uniforms: sand }));
 
+    // Which tiles to simulate this step.
+    const tiles: PassSpec[] = [
+      { ...spec('active tiles', pipeline(activityCode), ['velW', 'velM', 'velS'], [activity]), idleAware: false },
+      { ...spec('active tiles', pipeline(activeTilesCode), [activity], [active]), over: 'tiles', idleAware: false },
+    ];
     // Algorithm 1 of the paper, one water substep. Pass names group the paper's steps for timing.
-    this.water = [
-      pass('diffuse water', pipeline(diffuseCode), [hm, velM], [hm, velM]),
-      pass('water height', height, [hw, velW], [hw]),
-      pass('water height', height, [hm, velM], [hm]),
+    const waterSubstep = [
+      spec('diffuse water', pipeline(diffuseCode), ['hwMixed', 'velM'], ['hwMixed', 'velM']),
+      spec('water height', height, ['hw', 'velW'], ['hw']),
+      spec('water height', height, ['hwMixed', 'velM'], ['hwMixed']),
       ...split,
-      pass('water velocity', velocity[0], [H, hm, hw, zero, velW], [velW]),
-      pass('water velocity', velocity[1], [H, zero, hm, hw, velM], [velM]),
+      spec('water velocity', velocity[0], [H, 'hwMixed', 'hw', zero, 'velW'], ['velW']),
+      spec('water velocity', velocity[1], [H, zero, 'hwMixed', 'hw', 'velM'], ['velM']),
     ];
     // The `for i ← 1 to T` loop, with a sand time step of 1/T.
-    this.sand = [
-      pass('extrapolate boundary', pipeline(extrapolateCode), [hs, velS, deform], [velS, deform], sand),
-      pass('sand height', pipeline(sandHeightCode), [hs, velS, deform], [hs, deform], sand),
-      pass('sand velocity', velocity[2], [H, zero, hs, hw, velS], [velS], sand),
-      pass('sand velocity', pipeline(exchangeCode), [hs, hm, velS, velM], [velS, velM], sand),
-      pass('project deformation', pipeline(projectStressCode), [hs, hw, hm, deform], [deform, stress], sand),
-      pass('evolve deformation', pipeline(internalForceCode), [hs, stress, velS], [velS], sand),
-      pass('evolve deformation', pipeline(deformCode), [hs, deform, velS], [deform], sand),
-      ...split,
-      pass('friction', pipeline(frictionCode), [hs, hm, velS], [velS], sand),
+    const sandSubstep = [
+      spec('extrapolate boundary', pipeline(extrapolateCode), ['hs', 'velS', 'deform'], ['velS', 'deform'], sand),
+      spec('sand height', pipeline(sandHeightCode), ['hs', 'velS', 'deform'], ['hs', 'deform'], sand),
+      spec('sand velocity', velocity[2], [H, zero, 'hs', 'hw', 'velS'], ['velS'], sand),
+      spec('sand velocity', pipeline(exchangeCode), ['hs', 'hwMixed', 'velS', 'velM'], ['velS', 'velM'], sand),
+      spec('project deformation', pipeline(projectStressCode), ['hs', 'hw', 'hwMixed', 'deform'], ['deform', stress], sand),
+      spec('evolve deformation', pipeline(internalForceCode), ['hs', stress, 'velS'], ['velS'], sand),
+      spec('evolve deformation', pipeline(deformCode), ['hs', 'deform', 'velS'], ['deform'], sand),
+      ...sandSplit,
+      spec('friction', pipeline(frictionCode), ['hs', 'hwMixed', 'velS'], ['velS'], sand),
     ];
+    const step: PassSpec[] = [];
+    step.push(...tiles);
+    for (let w = 0; w < params.waterSubsteps; w++) {
+      step.push(...waterSubstep);
+      for (let t = 0; t < params.sandSubsteps; t++) step.push(...sandSubstep);
+    }
+
+    // Each step flips the same pairs, so two arrangements alternate: start, then where it ends.
+    const start = Object.fromEntries(Object.keys(this.fields.pairs).map((k) => [k, 0])) as Parity;
+    const first = this.prepare(step, start);
+    const second = this.prepare(step, first.end);
+    if (Object.entries(second.end).some(([k, v]) => v !== start[k as PairName])) throw new Error('step does not alternate');
+    this.sequences = [first.passes, second.passes];
+    this.parities = [start, first.end];
 
     this.pourPipeline = device.createComputePipeline({
       layout: 'auto',
       compute: { module: device.createShaderModule({ code: pourCode }) },
     });
-    this.pours = {
-      water: bind(this.pourPipeline, [this.pourUniforms, hw]),
-      sand: bind(this.pourPipeline, [this.pourUniforms, hs]),
-    };
+  }
+
+  /** The buffer holding a field's current values. */
+  current(name: PairName): GPUBuffer {
+    return this.fields.pairs[name][this.parities[this.phase][name]];
   }
 
   load(scene: Scene): void {
@@ -147,57 +192,79 @@ export class Simulator {
       if (f) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) values[y * n + x] = f(x, y);
       return values;
     };
+    this.phase = 0;
     const { queue } = this.device;
-    const { height, velocity, deform } = this.fields;
-    queue.writeBuffer(height.H, 0, grid(scene.terrain));
-    queue.writeBuffer(height.hs, 0, grid(scene.sand));
-    queue.writeBuffer(height.hw, 0, grid(scene.water));
-    queue.writeBuffer(height.hwMixed, 0, grid(scene.mixed));
-    for (const buffer of Object.values(velocity)) queue.writeBuffer(buffer, 0, new Float32Array(2 * n * n));
+    queue.writeBuffer(this.fields.H, 0, grid(scene.terrain));
+    queue.writeBuffer(this.current('hs'), 0, grid(scene.sand));
+    queue.writeBuffer(this.current('hw'), 0, grid(scene.water));
+    queue.writeBuffer(this.current('hwMixed'), 0, grid(scene.mixed));
+    for (const v of ['velW', 'velM', 'velS'] as const) queue.writeBuffer(this.current(v), 0, new Float32Array(2 * n * n));
     const undeformed = new Float32Array(4 * n * n);
     for (let i = 0; i < n * n; i++) undeformed.set([0, 1, 0, 1], 4 * i);
-    queue.writeBuffer(deform, 0, undeformed);
+    queue.writeBuffer(this.current('deform'), 0, undeformed);
+    this.wake();
+  }
+
+  /** Simulates every tile again, for instance after a parameter changed. */
+  wake(): void {
+    const tiles = (params.grid / 8) ** 2;
+    this.device.queue.writeBuffer(this.fields.activity, 0, new Uint32Array(tiles).fill(params.idleSteps));
+    this.device.queue.writeBuffer(this.fields.active, 0, new Uint32Array(tiles).fill(1));
+  }
+
+  /** How many tiles the last step simulated. For tests and debugging, never per frame. */
+  async activeTiles(): Promise<number> {
+    const flags = new Uint32Array((await this.readBuffer(this.fields.active)).buffer);
+    return flags.reduce((sum, f) => sum + (f ? 1 : 0), 0);
   }
 
   /** Adds `volume` cubic metres of water, spread over the cells within `radius` cells of (x, y). */
   addWater(x: number, y: number, radius: number, volume: number): void {
-    this.pour(this.pours.water, x, y, radius, volume);
+    this.pour(this.current('hw'), x, y, radius, volume);
   }
 
   /** Adds `volume` cubic metres of sand, spread over the cells within `radius` cells of (x, y). */
   addSand(x: number, y: number, radius: number, volume: number): void {
-    this.pour(this.pours.sand, x, y, radius, volume);
+    this.pour(this.current('hs'), x, y, radius, volume);
   }
 
-  step(profile?: Profiler): void {
+  step(timing?: StepTiming): void {
     const { queue } = this.device;
     queue.writeBuffer(this.waterUniforms, 0, packUniforms(substepSeconds()));
     queue.writeBuffer(this.sandUniforms, 0, packUniforms(sandSubstepSeconds()));
 
     const encoder = this.device.createCommandEncoder();
-    for (let w = 0; w < params.waterSubsteps; w++) {
-      const passes = [...this.water, ...Array.from({ length: params.sandSubsteps }, () => this.sand).flat()];
-      for (const p of passes) {
-        const compute = encoder.beginComputePass({ timestampWrites: profile?.(p.name) });
-        this.dispatch(compute, p.pipeline, p.group);
-        compute.end();
-        for (const [from, to] of p.copies) encoder.copyBufferToBuffer(from, 0, to, 0, to.size);
+    const passes = this.sequences[this.phase];
+    passes.forEach((p, k) => {
+      let timestampWrites: GPUComputePassTimestampWrites | undefined;
+      if (timing && 'perPass' in timing) timestampWrites = timing.perPass(p.name);
+      if (timing && 'whole' in timing && timing.whole && (k === 0 || k === passes.length - 1)) {
+        timestampWrites = {
+          querySet: timing.whole.querySet,
+          beginningOfPassWriteIndex: k === 0 ? timing.whole.beginningOfPassWriteIndex : undefined,
+          endOfPassWriteIndex: k === passes.length - 1 ? timing.whole.endOfPassWriteIndex : undefined,
+        };
       }
-    }
+      const compute = encoder.beginComputePass({ timestampWrites });
+      compute.setPipeline(p.pipeline);
+      p.groups.forEach((g, k) => compute.setBindGroup(k, g));
+      compute.dispatchWorkgroups(p.workgroups, p.workgroups);
+      compute.end();
+    });
     queue.submit([encoder.finish()]);
+    this.phase = 1 - this.phase;
   }
 
   /** Copies a whole field back to the CPU. For tests and debugging, never per frame. */
   async readField(name: FieldName): Promise<Float32Array> {
-    const { buffer, stride, offset } = locate(this.fields, name);
-    const all = await this.readBuffer(buffer);
+    const { field, stride, offset } = locate(name);
+    const all = await this.readBuffer(field === 'H' ? this.fields.H : this.current(field));
     return stride === 1 ? all : all.filter((_, i) => i % stride === offset);
   }
 
   async stats(): Promise<Stats> {
-    const { height, velocity, deform } = this.fields;
-    const [hw, hm, hs, ...rest] = await Promise.all(
-      [height.hw, height.hwMixed, height.hs, velocity.w, velocity.wMixed, velocity.s, deform].map((b) => this.readBuffer(b)));
+    const names = ['hw', 'hwMixed', 'hs', 'velW', 'velM', 'velS', 'deform'] as const;
+    const [hw, hm, hs, ...rest] = await Promise.all(names.map((b) => this.readBuffer(this.current(b))));
     const deformation = rest.pop()!;
     let water = 0;
     let sand = 0;
@@ -218,6 +285,30 @@ export class Simulator {
     return { water: water * area, sand: sand * area, maxSpeed: speed, hasNaN };
   }
 
+  /** Binds every pass of a step for a starting arrangement of the pairs; returns where it ends. */
+  private prepare(specs: PassSpec[], start: Parity): { passes: Pass[]; end: Parity } {
+    const parity = { ...start };
+    const buffer = (ref: Ref, write: boolean) =>
+      ref instanceof GPUBuffer ? ref : this.fields.pairs[ref][write ? 1 - parity[ref] : parity[ref]];
+    const passes = specs.map((s): Pass => {
+      const buffers = [s.uniforms, ...s.inputs.map((r) => buffer(r, false)), ...s.outputs.map((r) => buffer(r, true))];
+      for (const r of s.outputs) if (!(r instanceof GPUBuffer)) parity[r] = 1 - parity[r];
+      const groups = [this.device.createBindGroup({
+        layout: s.pipeline.getBindGroupLayout(0),
+        entries: buffers.map((b, binding) => ({ binding, resource: { buffer: b } })),
+      })];
+      if (s.idleAware !== false) {
+        groups.push(this.device.createBindGroup({
+          layout: s.pipeline.getBindGroupLayout(1),
+          entries: [{ binding: 0, resource: { buffer: this.fields.active } }],
+        }));
+      }
+      const cells = s.over === 'tiles' ? params.grid / 8 : params.grid;
+      return { name: s.name, pipeline: s.pipeline, groups, workgroups: Math.ceil(cells / 8) };
+    });
+    return { passes, end: parity };
+  }
+
   private async readBuffer(buffer: GPUBuffer): Promise<Float32Array> {
     const staging = this.device.createBuffer({ size: buffer.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const encoder = this.device.createCommandEncoder();
@@ -229,7 +320,7 @@ export class Simulator {
     return values;
   }
 
-  private pour(group: GPUBindGroup, x: number, y: number, radius: number, volume: number): void {
+  private pour(target: GPUBuffer, x: number, y: number, radius: number, volume: number): void {
     const n = params.grid;
     const clampCell = (c: number) => Math.min(n - 1, Math.max(0, Math.floor(c)));
     const cx = clampCell(x);
@@ -247,19 +338,18 @@ export class Simulator {
     const data = new ArrayBuffer(32);
     new Int32Array(data, 0, 3).set([cx, cy, r]);
     new Float32Array(data, 12, 1)[0] = volume / (cells * params.cellSize ** 2);
-    new Uint32Array(data, 16, 1)[0] = n;
+    new Uint32Array(data, 16, 2).set([n, params.idleSteps]);
     this.device.queue.writeBuffer(this.pourUniforms, 0, data);
+    const group = this.device.createBindGroup({
+      layout: this.pourPipeline.getBindGroupLayout(0),
+      entries: [this.pourUniforms, target, this.fields.activity].map((b, binding) => ({ binding, resource: { buffer: b } })),
+    });
     const encoder = this.device.createCommandEncoder();
     const compute = encoder.beginComputePass();
-    this.dispatch(compute, this.pourPipeline, group);
+    compute.setPipeline(this.pourPipeline);
+    compute.setBindGroup(0, group);
+    compute.dispatchWorkgroups(n / 8, n / 8);
     compute.end();
     this.device.queue.submit([encoder.finish()]);
-  }
-
-  private dispatch(pass: GPUComputePassEncoder, pipeline: GPUComputePipeline, group: GPUBindGroup) {
-    const groups = Math.ceil(params.grid / 8);
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, group);
-    pass.dispatchWorkgroups(groups, groups);
   }
 }

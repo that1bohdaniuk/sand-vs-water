@@ -20,6 +20,9 @@ struct Params {
   shear: f32,
   lambda: f32,
   stressDepth: f32,
+  idleSpeed: f32,
+  idleSteps: f32,
+  skipIdleTiles: f32,
 }
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -40,4 +43,17 @@ fn clampedIndex(x: i32, y: i32) -> u32 {
 // One step towards the east face's neighbour (axis 0) or the south face's (axis 1).
 fn across(axis: u32) -> vec2i {
   return select(vec2i(0, 1), vec2i(1, 0), axis == 0u);
+}
+
+// 1 for each 8x8 tile simulated this step (see activity.wgsl).
+@group(1) @binding(0) var<storage, read> activeTiles: array<u32>;
+
+fn tileActive(x: i32, y: i32) -> bool {
+  return activeTiles[u32(y / 8) * (P.n / 8u) + u32(x / 8)] != 0u;
+}
+
+// Whether something may cross between cells a and b. Idle tiles change nothing, so their border
+// with simulated tiles acts as a wall and nothing appears or vanishes there.
+fn bothActive(a: vec2i, b: vec2i) -> bool {
+  return tileActive(a.x, a.y) && tileActive(b.x, b.y);
 }

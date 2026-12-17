@@ -1,0 +1,59 @@
+# Simulation performance
+
+Budget (design spec): 16.7 ms per frame on an Apple M3 in Chrome, of which the simulation gets at most 8 ms.
+The simulation runs one step per frame at 60 fps.
+
+## Task 4: full model, 256×256 grid (2026-12-17)
+
+**Result: the full paper model fits. One step takes 1.0–1.9 ms of GPU time on the M3, well inside 8 ms.**
+
+Setup: Apple M3, Google Chrome, 2 water substeps per step, T = 3 sand substeps per water substep
+(Algorithm 1), about 80 compute passes per step. Measured with `npm run perf`, which turns off
+Chrome's 0.1 ms rounding of GPU timestamps and runs the simulator on an empty page.
+"Wall" is 300 steps back to back timed on the CPU clock; "GPU" is the sum of per-pass timestamps.
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Figure 4 piles, all tiles | 1024 / 1024 | 1.74 | 1.84 |
+| Figure 4 piles, idle tiles skipped | 859 | 1.49 | 1.69 |
+| Slope, dry, all tiles | 1024 | 1.71 | 1.91 |
+| Slope, dry, idle tiles skipped | 0 | 1.00 | 1.09 |
+| Slope under sand and flowing water, all tiles | 1024 | 1.58 | 1.73 |
+| Slope under sand and flowing water, idle tiles skipped | 681 | 1.35 | 1.52 |
+
+Per pass, GPU ms per step, busiest scene with all tiles simulated (Figure 4 piles):
+
+| Pass (paper step) | ms |
+| --- | --- |
+| extrapolate boundary (§4.3 boundary update) | 0.40 |
+| split water (corrector and momentum exchange, §4.1.2) | 0.36 |
+| sand velocity (§4.2.3, with sand-water drag) | 0.26 |
+| evolve deformation (§4.2.2: internal force, F update) | 0.20 |
+| sand height (§4.2.1, carrying θ and P) | 0.14 |
+| project deformation (§3.3.2, with stress) | 0.13 |
+| friction (§4.2.4) | 0.10 |
+| water velocity (§4.1.3) | 0.09 |
+| diffuse water (§4.1.1) | 0.07 |
+| water height (§4.1.2) | 0.06 |
+| active tiles (tile skipping bookkeeping) | 0.04 |
+
+As in the paper's Table 2, the boundary update is the largest single item. Unlike the paper,
+deformation-gradient projection is cheap here, because the 2×2 polar and eigen decompositions are closed-form.
+
+In the running game the overlay reads 2.7–3.6 ms for the simulation (Figure 4 piles). That figure
+is one timestamp span around the whole step, in a normal Chrome. It is higher than the table because
+the GPU also renders and idles between frames instead of running steps back to back.
+
+## What changed the numbers
+
+- First measurement, each pass writing to scratch buffers that were then copied back: 3.7–4.4 ms per step,
+  nearly the same for an empty sandbox as for a busy one. The cost was the per-pass copies, not the physics.
+- Each field now has two buffers that passes alternate between, with no copies: 1.6–1.9 ms.
+- Skipping 8×8 tiles where nothing moves (plus a one-tile margin): 1.0 ms for a still sandbox,
+  1.35–1.5 ms for busy scenes. What remains with nothing moving is the fixed cost of ~80 passes.
+
+## If we need more headroom later
+
+- Merge passes that touch the same cells (for example the two split passes, or the sand height and
+  extrapolation passes). The fixed per-pass cost dominates, so fewer passes is the biggest lever.
+- Dispatch only active tiles (indirect dispatch over a list) instead of letting idle tiles copy themselves.

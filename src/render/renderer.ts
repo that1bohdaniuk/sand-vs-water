@@ -1,9 +1,9 @@
-import type { Fields } from '../sim/fields';
 import { params } from '../sim/params';
+import type { Simulator } from '../sim/simulator';
 import { camera } from './camera';
 import code from './surface.wgsl?raw';
 
-export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, fields: Fields) {
+export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, simulator: Simulator) {
   const context = canvas.getContext('webgpu')!;
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format });
@@ -55,10 +55,16 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, fie
     color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
   });
-  const group = device.createBindGroup({
-    layout,
-    entries: [uniforms, fields.height.H, fields.height.hs, fields.height.hwMixed, fields.height.hw].map((buffer, binding) => ({ binding, resource: { buffer } })),
-  });
+  // The simulator alternates between two buffers per field, so there are two bind groups to choose from.
+  const groups = new Map<string, GPUBindGroup>();
+  const group = () => {
+    const buffers = [uniforms, simulator.fields.H, simulator.current('hs'), simulator.current('hwMixed'), simulator.current('hw')];
+    const key = buffers.map((b) => b.label).join();
+    if (!groups.has(key)) {
+      groups.set(key, device.createBindGroup({ layout, entries: buffers.map((buffer, binding) => ({ binding, resource: { buffer } })) }));
+    }
+    return groups.get(key)!;
+  };
 
   return (timestampWrites?: GPURenderPassTimestampWrites) => {
     const encoder = device.createCommandEncoder();
@@ -72,7 +78,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, fie
       depthStencilAttachment: { view: depth, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
       timestampWrites,
     });
-    pass.setBindGroup(0, group);
+    pass.setBindGroup(0, group());
     pass.setIndexBuffer(indexBuffer, 'uint32');
     for (const p of [groundPipeline, sandPipeline, waterPipeline]) {
       pass.setPipeline(p);

@@ -20,7 +20,8 @@ const sliders: { key: NumberKey; label: string; min: number; max: number; step: 
 ];
 
 /** Builds the panel: brush choice, a reset button and live sliders for the physics constants. */
-export function createPanel(element: HTMLElement, sceneNames: string[], onLoad: (scene: string) => void) {
+/** `onLoad` loads a scene by name; `onChange` runs after any parameter changes. */
+export function createPanel(element: HTMLElement, sceneNames: string[], onLoad: (scene: string) => void, onChange: () => void) {
   const state = { brush: 'water' as Brush };
 
   const brushes = document.createElement('fieldset');
@@ -56,6 +57,7 @@ export function createPanel(element: HTMLElement, sceneNames: string[], onLoad: 
     input.addEventListener('input', () => {
       params[key] = scale.toValue(Number(input.value));
       show();
+      onChange();
     });
     show();
     row.append(label, value, input);
