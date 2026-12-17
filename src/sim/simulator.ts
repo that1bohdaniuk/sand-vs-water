@@ -1,6 +1,6 @@
 import { createFields, locate, type FieldName, type Fields, type PairName } from './fields';
 import { gameplay, lame, maxDiffusion, maxSpeed, params, sandSubstepSeconds, substepSeconds, type Params } from './params';
-import { toolInfo, toolNumbers, toolRadius, type Tool, type ToolFamily } from './tools';
+import { readReport, toolInfo, toolNumbers, toolRadius, type Tool, type ToolFamily, type ToolReport } from './tools';
 import activeTilesCode from './shaders/active-tiles.wgsl?raw';
 import activityCode from './shaders/activity.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
@@ -154,6 +154,8 @@ export class Simulator {
   private readonly goal: GPUBuffer;
   /** What each hand carries (tool-common.wgsl's Load), and each hand's tool settings. */
   private readonly loadBuffer: GPUBuffer;
+  /** What each hand's tool did last (tool-common.wgsl's Report). */
+  private readonly reportBuffer: GPUBuffer;
   private readonly toolUniforms: GPUBuffer[];
   private readonly toolPipelines: Record<ToolFamily, GPUComputePipeline>;
   /** Bind groups by family, then hand, then buffer arrangement. */
@@ -246,6 +248,7 @@ export class Simulator {
     }));
 
     this.loadBuffer = device.createBuffer({ size: 16 * maxHands, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    this.reportBuffer = device.createBuffer({ size: 32 * maxHands, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     this.toolUniforms = Array.from({ length: maxHands }, () => uniform(64));
     const toolPipeline = (...code: string[]) => device.createComputePipeline({
       layout: 'auto',
@@ -274,6 +277,7 @@ export class Simulator {
           { binding: 1, resource: { buffer: toolUniform } },
           ...fields.map((f, k) => ({ binding: 2 + k, resource: { buffer: this.fields.pairs[f][parity[f]] } })),
           { binding: 9, resource: { buffer: activity } },
+          { binding: 10, resource: { buffer: this.reportBuffer } },
         ];
         if (loads) entries.push({ binding: 8, resource: { buffer: this.loadBuffer } });
         return device.createBindGroup({ layout: p.getBindGroupLayout(0), entries });
@@ -307,6 +311,7 @@ export class Simulator {
     const { queue } = this.device;
     queue.writeBuffer(this.goal, 0, new Uint32Array(2));
     queue.writeBuffer(this.loadBuffer, 0, new Uint32Array(4 * maxHands));
+    queue.writeBuffer(this.reportBuffer, 0, new Uint32Array(8 * maxHands));
     this.pending = [];
     queue.writeBuffer(this.fields.H, 0, grid(scene.terrain));
     queue.writeBuffer(this.current('hs'), 0, grid(scene.sand));
@@ -364,6 +369,14 @@ export class Simulator {
   get loads(): Promise<Load[]> {
     return this.readBuffer(this.loadBuffer).then((data) =>
       Array.from({ length: maxHands }, (_, k) => ({ sand: data[4 * k], sandWater: data[4 * k + 1], water: data[4 * k + 2] })));
+  }
+
+  /** What each hand's tool did on its last step, and its last success. Small and async. */
+  get reports(): Promise<ToolReport[]> {
+    return this.readBuffer(this.reportBuffer).then((data) => {
+      const words = new Uint32Array(data.buffer);
+      return Array.from({ length: maxHands }, (_, k) => readReport(words, data, k));
+    });
   }
 
   step(timing?: StepTiming): void {

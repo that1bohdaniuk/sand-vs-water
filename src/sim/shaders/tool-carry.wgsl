@@ -5,7 +5,7 @@
 fn main(@builtin(local_invocation_index) k: u32) {
   let load = handLoad(k);
   let mode = chooseMode(k, load.sand > 0.0);
-  if (mode == IDLE) { return; }
+  if (mode == IDLE) { report(k, IDLE_CODE, 0.0); return; }
   let b = box(T.radius);
   let cells = count(b);
   let area = P.dx * P.dx;
@@ -17,10 +17,12 @@ fn main(@builtin(local_invocation_index) k: u32) {
     if (inDisc(c)) { here += vec4f(hs[index(c.x, c.y)], 0.0, 1.0, 0.0); }
   }
   let under = total(k, here);
+  if (under.z == 0.0) { report(k, OFF_SAND, 0.0); return; }
 
   if (mode == TAKE) {
+    if (load.sand >= T.capacity - FULL_MARGIN) { report(k, HAND_FULL, 0.0); return; }
+    if (under.x <= P.dryDepth) { report(k, NOTHING_TO_TAKE, 0.0); return; }
     let amount = min(min(T.rate * T.dt, T.capacity - load.sand), under.x * area);
-    if (amount <= 0.0) { return; }
     let f = min(1.0, amount / (under.x * area));
     var taken = vec4f(0.0);
     for (var n = k; n < cells; n += THREADS) {
@@ -35,11 +37,12 @@ fn main(@builtin(local_invocation_index) k: u32) {
       loads[T.hand].sand = load.sand + got.x * area;
       loads[T.hand].sandWater = load.sandWater + got.y * area;
     }
+    report(k, TOOK, got.x * area);
     return;
   }
 
   // GIVE: drop sand at `rate`, spread evenly over the cells of the disc inside the grid.
-  if (under.z == 0.0 || load.sand <= 0.0) { return; }
+  if (load.sand <= 0.0) { report(k, NOTHING_TO_GIVE, 0.0); return; }
   let amount = min(T.rate * T.dt, load.sand);
   let share = amount / load.sand;
   let water = load.sandWater * share;
@@ -62,4 +65,5 @@ fn main(@builtin(local_invocation_index) k: u32) {
     loads[T.hand].sand = select(load.sand - gave.x * area, 0.0, share >= 1.0);
     loads[T.hand].sandWater = select(load.sandWater - gave.y * area, 0.0, share >= 1.0);
   }
+  report(k, GAVE, gave.x * area);
 }

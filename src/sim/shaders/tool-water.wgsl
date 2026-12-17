@@ -14,15 +14,21 @@
 fn main(@builtin(local_invocation_index) k: u32) {
   let load = handLoad(k);
   if (T.kind == FILL) {
-    if (k == 0u && T.held != 0u && T.inTap != 0u) {
-      loads[T.hand].water = min(T.capacity, load.water + T.rate * T.dt);
+    if (T.held == 0u) { report(k, IDLE_CODE, 0.0); }
+    else if (T.inTap == 0u) { report(k, NOT_AT_TAP, 0.0); }
+    // Filling clamps to the capacity exactly, so no margin is needed here.
+    else if (load.water >= T.capacity) { report(k, HAND_FULL, 0.0); }
+    else {
+      let filled = min(T.capacity, load.water + T.rate * T.dt);
+      if (k == 0u) { loads[T.hand].water = filled; }
+      report(k, TOOK, filled - load.water);
     }
     return;
   }
   var mode = select(IDLE, TAKE, T.held != 0u);
   if (T.kind == SPLASH && T.held != 0u) { mode = GIVE; }
   if (T.kind == WET) { mode = chooseMode(k, load.water > 0.0); }
-  if (mode == IDLE) { return; }
+  if (mode == IDLE) { report(k, IDLE_CODE, 0.0); return; }
   let b = box(T.radius);
   let cells = count(b);
   let area = P.dx * P.dx;
@@ -37,10 +43,12 @@ fn main(@builtin(local_invocation_index) k: u32) {
     }
   }
   let under = total(k, here);
+  if (under.z == 0.0) { report(k, OFF_SAND, 0.0); return; }
 
   if (mode == TAKE) {
+    if (load.water >= T.capacity - FULL_MARGIN) { report(k, HAND_FULL, 0.0); return; }
+    if (under.x <= P.dryDepth) { report(k, NOTHING_TO_TAKE, 0.0); return; }
     let amount = min(min(T.rate * T.dt, T.capacity - load.water), under.x * area);
-    if (amount <= 0.0) { return; }
     let f = min(1.0, amount / (under.x * area));
     var taken = vec4f(0.0);
     for (var n = k; n < cells; n += THREADS) {
@@ -55,11 +63,12 @@ fn main(@builtin(local_invocation_index) k: u32) {
     }
     let got = total(k, taken);
     if (k == 0u) { loads[T.hand].water = load.water + got.x * area; }
+    report(k, TOOK, got.x * area);
     return;
   }
 
   // GIVE
-  if (under.z == 0.0 || load.water <= 0.0) { return; }
+  if (load.water <= 0.0) { report(k, NOTHING_TO_GIVE, 0.0); return; }
   let all = T.kind == SPLASH || T.rate * T.dt >= load.water;
   let amount = select(T.rate * T.dt, load.water, all) / area;
   // Wet fills the sand's room first; Splash puts everything on top.
@@ -80,4 +89,5 @@ fn main(@builtin(local_invocation_index) k: u32) {
   }
   let gave = total(k, given);
   if (k == 0u) { loads[T.hand].water = select(load.water - gave.x * area, 0.0, all); }
+  report(k, GAVE, gave.x * area);
 }

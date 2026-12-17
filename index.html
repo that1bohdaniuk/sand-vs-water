@@ -18,6 +18,11 @@
       #panel legend { float: left; margin-right: 4px; }
       #panel > label { display: grid; grid-template-columns: 1fr auto; align-items: center; }
       #panel input[type=range] { grid-column: 1 / -1; width: 100%; }
+      /* What the hand's tool just did: green when it works, orange when it can't. */
+      #tool-message { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); padding: 6px 14px; border-radius: 6px; font-size: 16px; background: #000c; pointer-events: none; }
+      #tool-message:empty { display: none; }
+      #tool-message.ok { color: #8fe388; }
+      #tool-message.wrong { color: #ffb259; }
       #error { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: #1c1a17; font-size: 18px; }
       #error[hidden] { display: none; }
     </style>
@@ -28,6 +33,7 @@
       <canvas id="view" width="1024" height="1024"></canvas>
     </div>
     <pre id="overlay"></pre>
+    <div id="tool-message" role="status"></div>
     <div id="panel"></div>
     <div id="error" role="alert" hidden></div>
     <script type="module" src="/src/main.ts"></script>

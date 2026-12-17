@@ -4,7 +4,8 @@
 @compute @workgroup_size(THREADS)
 fn main(@builtin(local_invocation_index) k: u32) {
   let speed = length(T.dir);
-  if (T.held == 0u || speed < 0.05) { return; }
+  if (T.held == 0u) { report(k, IDLE_CODE, 0.0); return; }
+  if (speed < 0.05) { report(k, NOT_MOVING, 0.0); return; }
   let along = T.dir / speed;
   let across = vec2f(-along.y, along.x);
   let b = box(T.radius + T.halfWidth + T.sideWidth);
@@ -23,7 +24,8 @@ fn main(@builtin(local_invocation_index) k: u32) {
     }
   }
   let sides = total(k, banks);
-  if (sides.x + sides.y == 0.0) { return; }
+  if (cells == 0u) { report(k, OFF_SAND, 0.0); return; }
+  if (sides.x + sides.y == 0.0) { report(k, NO_ROOM, 0.0); return; }
 
   // Dig the channel: up to `rate` metres of depth per second.
   var dug = vec4f(0.0);
@@ -39,7 +41,8 @@ fn main(@builtin(local_invocation_index) k: u32) {
     }
   }
   let moved = total(k, dug);
-  if (moved.x == 0.0) { return; }
+  if (moved.x == 0.0) { report(k, NOTHING_THERE, 0.0); return; }
+  report(k, WORKED, moved.x * P.dx * P.dx);
 
   // Pile it on the banks, half on each (all on one if the other is off the grid).
   let shares = select(vec2f(0.5), vec2f(1.0, 0.0), sides.y == 0.0);

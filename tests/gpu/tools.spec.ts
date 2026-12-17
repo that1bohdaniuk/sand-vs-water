@@ -354,3 +354,87 @@ test('a tool held for 1 s does the same at 30 and 60 frames per second', async (
   expect(r.carried[0]).toBe(r.carried[1]);
   expect(r.carried[0]).toBeGreaterThan(0.002);
 });
+
+test('every tool reports what it did, or why it could not', async ({ page }) => {
+  const r = await inPage<Record<string, string>>(page, `
+    ${lib}
+    const sim = makeSim({
+      sand: (x, y) => (y >= 100 && y < 200 ? 0.2 : 0),
+      water: (x, y) => (y >= 300 && y < 400 ? 0.05 : 0),
+    });
+    const out = {};
+    const check = async (label, hand, tool, at, dir, n = 1, held = true) => {
+      use(sim, n, hand, tool, at, dir, held);
+      out[label] = (await sim.reports)[hand].code;
+    };
+    const still = { x: 0, y: 0 }, moving = { x: 0, y: 1.5 };
+    const sand = { x: 2.6, y: 7.5 }, bare = { x: 2.6, y: 12.5 }, water = { x: 2.6, y: 17.5 }, tap = { x: 2.6, y: -0.5 };
+    // Bare ground that Carry never drops sand on.
+    const empty = { x: 2.6, y: 25 };
+    await check('not held', 0, 'carry', sand, still, 1, false);
+    await check('carry on bare ground', 0, 'carry', bare, still);
+    release(sim, 0, 'carry');
+    await check('carry on sand', 0, 'carry', sand, still);
+    await check('carry when full', 0, 'carry', sand, still, 90);
+    release(sim, 0, 'carry');
+    await check('carry drop', 0, 'carry', bare, still);
+    await check('carry in the tap zone', 1, 'carry', tap, still);
+    await check('shove standing still', 0, 'shove', sand, still);
+    await check('shove on bare ground', 0, 'shove', empty, moving);
+    await check('shove on sand', 0, 'shove', sand, moving);
+    await check('trench standing still', 0, 'trench', sand, still);
+    await check('trench on bare ground', 0, 'trench', empty, moving);
+    await check('trench on sand', 0, 'trench', sand, moving);
+    await check('pack on bare ground', 0, 'pack', empty, still);
+    await check('pack on sand', 0, 'pack', sand, still);
+    await check('pack when fully packed', 0, 'pack', sand, still, 60);
+    await check('fill on the sand', 2, 'fill', sand, still);
+    await check('fill at the tap', 2, 'fill', tap, still);
+    await check('fill when full', 2, 'fill', tap, still, 150);
+    await check('splash with an empty hand', 3, 'splash', bare, still);
+    await check('splash', 2, 'splash', bare, still);
+    await check('scoop on dry sand', 3, 'scoop', sand, still);
+    await check('scoop on water', 3, 'scoop', water, still);
+    await check('push on dry sand', 3, 'push', sand, moving);
+    await check('push on water', 3, 'push', water, moving);
+    await check('wet on dry sand', 1, 'wet', sand, still);
+    release(sim, 1, 'wet');
+    await check('wet on water', 1, 'wet', water, still, 30);
+    release(sim, 1, 'wet');
+    await check('wet on sand with water', 1, 'wet', sand, still, 30);
+    // A success is remembered for the readout even after the hand moves on: Splash lasts one step.
+    const last = (await sim.reports)[2];
+    out['last success of hand 2'] = last.okCode + ' ' + last.okTool + ' ' + (last.okCount > 0);
+    return out;
+  `);
+  expect(r).toEqual({
+    'not held': 'idle',
+    'carry on bare ground': 'nothingToTake',
+    'carry on sand': 'took',
+    'carry when full': 'handFull',
+    'carry drop': 'gave',
+    'carry in the tap zone': 'offSand',
+    'shove standing still': 'notMoving',
+    'shove on bare ground': 'nothingThere',
+    'shove on sand': 'worked',
+    'trench standing still': 'notMoving',
+    'trench on bare ground': 'nothingThere',
+    'trench on sand': 'worked',
+    'pack on bare ground': 'nothingThere',
+    'pack on sand': 'worked',
+    'pack when fully packed': 'alreadyDone',
+    'fill on the sand': 'notAtTap',
+    'fill at the tap': 'took',
+    'fill when full': 'handFull',
+    'splash with an empty hand': 'nothingToGive',
+    'splash': 'gave',
+    'scoop on dry sand': 'nothingToTake',
+    'scoop on water': 'took',
+    'push on dry sand': 'nothingThere',
+    'push on water': 'worked',
+    'wet on dry sand': 'nothingToTake',
+    'wet on water': 'handFull',
+    'wet on sand with water': 'nothingToGive',
+    'last success of hand 2': 'gave splash true',
+  });
+});

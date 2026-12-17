@@ -85,3 +85,26 @@ test('number keys and the wheel switch tools, T swaps team, and the readout show
   await expect(overlay).toContainText(/holds {2}sand [1-3]\.\d L/, { timeout: 5000 });
   await page.mouse.up();
 });
+
+test('a message under the view says when a tool works and when it is used wrong', async ({ page }) => {
+  const logged: string[] = [];
+  page.on('console', (m) => { if (m.text().startsWith('[tool]')) logged.push(m.text()); });
+  await page.goto('/');
+  await expect(page.locator('#overlay')).toContainText('fps');
+  const message = page.locator('#tool-message');
+  const box = (await page.locator('#view').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Carry on the sandbox's sand: it digs.
+  await page.mouse.down();
+  await expect(message).toContainText('Carry: digging');
+  await expect(message).toHaveClass('ok');
+  await page.mouse.up();
+  // The water hand's Fill away from the tap: told where to go.
+  await page.keyboard.press('t');
+  await page.mouse.down();
+  await expect(message).toHaveText('Fill works only at the blue tap past the top end');
+  await expect(message).toHaveClass('wrong');
+  await page.mouse.up();
+  expect(logged.some((l) => l.includes('ok: Carry: digging'))).toBe(true);
+  expect(logged).toContain('[tool] wrong: Fill works only at the blue tap past the top end');
+});

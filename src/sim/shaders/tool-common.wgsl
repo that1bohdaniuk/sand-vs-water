@@ -35,9 +35,56 @@ struct Load {
   mode: u32,
 }
 
-// Bindings 2-7 are each tool family's fields; these two are shared.
+// What a hand's tool did on its last step (`code`, see below, and `amount`: m³ moved, Pa added
+// or faces dragged), and its last success, kept until the next one, so that a success lasting a
+// single step (a Splash) can still be read back a moment later. Mirrors src/sim/tools.ts.
+struct Report {
+  tool: u32,
+  code: u32,
+  amount: f32,
+  okCount: u32,
+  okTool: u32,
+  okCode: u32,
+  okAmount: f32,
+  _pad: u32,
+}
+
+// Bindings 2-7 are each tool family's fields; these are shared.
 @group(0) @binding(8) var<storage, read_write> loads: array<Load, 4>;
 @group(0) @binding(9) var<storage, read_write> activity: array<u32>;
+@group(0) @binding(10) var<storage, read_write> reports: array<Report, 4>;
+
+// Report codes: it worked, or why it did nothing.
+const IDLE_CODE = 0u;
+const TOOK = 1u;
+const GAVE = 2u;
+const WORKED = 3u;
+const NOTHING_TO_TAKE = 10u;
+const HAND_FULL = 11u;
+const NOTHING_TO_GIVE = 12u;
+const OFF_SAND = 13u;
+const NOT_MOVING = 14u;
+const NOTHING_THERE = 15u;
+const ALREADY_DONE = 16u;
+const NOT_AT_TAP = 17u;
+const NO_ROOM = 18u;
+
+// A hand this close to its capacity (m³, 10 µL) is full: 32-bit loads can stop a hair short.
+const FULL_MARGIN = 1e-8;
+
+// Records what the tool did this step. Thread 0 writes; any thread may call it.
+fn report(k: u32, code: u32, amount: f32) {
+  if (k != 0u) { return; }
+  reports[T.hand].tool = T.kind;
+  reports[T.hand].code = code;
+  reports[T.hand].amount = amount;
+  if (code == TOOK || code == GAVE || code == WORKED) {
+    reports[T.hand].okCount += 1u;
+    reports[T.hand].okTool = T.kind;
+    reports[T.hand].okCode = code;
+    reports[T.hand].okAmount = amount;
+  }
+}
 
 const CARRY = 0u;
 const SHOVE = 1u;

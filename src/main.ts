@@ -2,6 +2,7 @@ import { createOverlay } from './debug/overlay';
 import { createPanel } from './debug/panel';
 import { PassTimer } from './debug/timing';
 import { initGPU, showError } from './gpu/device';
+import { Feedback } from './game/feedback';
 import { Hand, teamTools } from './game/hand';
 import { PanCamera } from './game/pan';
 import { advance, type Player } from './game/play';
@@ -14,6 +15,7 @@ import { sandbox } from './scenes/sandbox';
 import { slope } from './scenes/slope';
 import { defaults, gameplay, gameplayDefaults, params } from './sim/params';
 import { Simulator, type Load, type Scene } from './sim/simulator';
+import type { ToolReport } from './sim/tools';
 
 const scenes: Scene[] = [
   sandbox('normal'), sandbox('easy'), sandbox('hard'),
@@ -67,7 +69,9 @@ async function main() {
   const timer = new PassTimer(device);
   const overlay = createOverlay(document.getElementById('overlay')!);
   const goal = trackGoal(simulator);
-  const loads = trackLoads(simulator);
+  const hands = trackHands(simulator);
+  const feedback = new Feedback();
+  const message = document.getElementById('tool-message')!;
 
   let frames = 0;
   let last = performance.now();
@@ -100,7 +104,8 @@ async function main() {
     render([player.hand], timer.writes('render'));
 
     timer.collect();
-    const carried = loads()[0];
+    const carried = hands().loads[0];
+    showMessage(message, feedback.update(now, hand, player.held, hands().reports[0], carried));
     // Short lines, so the readout stays clear of the minimap.
     const status = [
       `${toolName(hand.tool)} · ${hand.team} hand`,
@@ -153,16 +158,30 @@ function listenForTools(canvas: HTMLCanvasElement, hand: () => Hand, swap: (hand
   }, { passive: false });
 }
 
-/** What each hand carries, read from the GPU a few times a second without waiting for it. */
-function trackLoads(simulator: Simulator) {
-  let loads: Load[] = [{ sand: 0, sandWater: 0, water: 0 }];
+/**
+ * What each hand carries and what its tool last did, read from the GPU ten times a second
+ * without waiting for it.
+ */
+function trackHands(simulator: Simulator) {
+  let state: { loads: Load[]; reports: ToolReport[] } = { loads: [{ sand: 0, sandWater: 0, water: 0 }], reports: [] };
   let reading = false;
   setInterval(() => {
     if (reading) return;
     reading = true;
-    simulator.loads.then((l) => (loads = l)).finally(() => (reading = false));
-  }, 200);
-  return () => loads;
+    Promise.all([simulator.loads, simulator.reports])
+      .then(([loads, reports]) => (state = { loads, reports }))
+      .finally(() => (reading = false));
+  }, 100);
+  return () => state;
+}
+
+/** Puts the tool message under the view, and in the console when it changes, for debugging. */
+function showMessage(element: HTMLElement, message: { text: string; ok: boolean } | null) {
+  const text = message?.text ?? '';
+  if (element.textContent === text) return;
+  element.textContent = text;
+  element.className = message ? (message.ok ? 'ok' : 'wrong') : '';
+  if (message) console.info(`[tool] ${message.ok ? 'ok' : 'wrong'}: ${text}`);
 }
 
 /** The litres past the far end, read from the GPU a few times a second without waiting for it. */
