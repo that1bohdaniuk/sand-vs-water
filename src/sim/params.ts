@@ -107,6 +107,12 @@ export const gameplay = {
   toolRadius: 6,
   /** Radius Carry digs and drops in, cells: a handful, so it makes a pit and a pile you can see. */
   carryRadius: 2,
+  /** The round: sand builds, then water floods; water wins with this many litres past the far end. */
+  buildTime: 60,
+  floodTime: 180,
+  winLiters: 50,
+  /** Seconds the result shows before the teams swap and the next round starts. */
+  resultTime: 6,
   /** Seconds of Push each hand gets per round: it can breach big dams, so it is rationed. */
   pushTime: 5,
   /** Sand a hand can carry, litres, and how fast Carry digs and drops it, litres per second. */

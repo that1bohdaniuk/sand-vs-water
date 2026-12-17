@@ -23,6 +23,17 @@
       #tool-message:empty { display: none; }
       #tool-message.ok { color: #8fe388; }
       #tool-message.wrong { color: #ffb259; }
+      /* The round: phase and time, litres through, score, and the hand you play. */
+      #hud { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 14px; border-radius: 6px; background: #000b; white-space: pre; text-align: center; font-size: 14px; pointer-events: none; }
+      #hud.build { border-top: 3px solid #ffb259; }
+      #hud.flood { border-top: 3px solid #5ac8fa; }
+      #hud.result { border-top: 3px solid #8fe388; font-size: 16px; }
+      /* Before the first round: the rules in brief and a difficulty. */
+      #start { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(440px, 90vw); padding: 18px 22px; border-radius: 10px; background: #000e; line-height: 1.5; }
+      #start[hidden] { display: none; }
+      #start h1 { margin: 0 0 8px; font-size: 22px; }
+      #start .difficulties { display: flex; gap: 10px; margin: 12px 0 4px; }
+      #start button { flex: 1; padding: 8px; font: inherit; font-size: 16px; cursor: pointer; }
       #error { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: #1c1a17; font-size: 18px; }
       #error[hidden] { display: none; }
     </style>
@@ -34,6 +45,15 @@
     </div>
     <pre id="overlay"></pre>
     <div id="tool-message" role="status"></div>
+    <pre id="hud"></pre>
+    <div id="start" role="dialog" aria-label="Start a round">
+      <h1>Sand vs Water</h1>
+      <div>Sand team: 60 s to build, then hold the water back for 180 s.</div>
+      <div>Water team: fill at the blue tap and get 50 L past the far end.</div>
+      <div>Mouse: move the hand · hold the button: use the tool · 1-5 or wheel: tools · Tab: next hand · Esc: this screen</div>
+      <div>The slope sets the difficulty:</div>
+      <div class="difficulties"></div>
+    </div>
     <div id="panel"></div>
     <div id="error" role="alert" hidden></div>
     <script type="module" src="/src/main.ts"></script>

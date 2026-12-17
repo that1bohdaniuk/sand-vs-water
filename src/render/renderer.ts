@@ -46,7 +46,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
 
   const uniforms = device.createBuffer({ size: viewBytes, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   /** The camera has moved and hands come and go, so the view is written every frame. */
-  const writeView = (hands: Hand[]) => {
+  const writeView = (hands: Hand[], selected: number) => {
     const data = new ArrayBuffer(viewBytes);
     new Float32Array(data, 0, 8).set([...camera.eye, camera.sin, camera.cos, camera.tan, camera.near, camera.far]);
     new Uint32Array(data, 32, 2).set([width, height]);
@@ -55,7 +55,10 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     new Uint32Array(data, 48, 1)[0] = shown.length;
     const { top, bottom } = visibleStretch();
     new Float32Array(data, 56, 3).set([gameplay.tapZone, top, bottom]);
-    shown.forEach((h, k) => new Float32Array(data, 80 + 16 * k, 4).set([h.pos.x, h.pos.y, h.team === 'water' ? 1 : 0, toolRadius(h.tool) * params.cellSize]));
+    // Team: 0 sand, 1 water, plus 2 for the hand the player controls.
+    shown.forEach((h, k) => new Float32Array(data, 80 + 16 * k, 4).set([
+      h.pos.x, h.pos.y, (h.team === 'water' ? 1 : 0) + (k === selected ? 2 : 0), toolRadius(h.tool) * params.cellSize,
+    ]));
     device.queue.writeBuffer(uniforms, 0, data);
   };
 
@@ -99,8 +102,9 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     return groups.get(key)!;
   };
 
-  return (hands: Hand[], timestampWrites?: GPURenderPassTimestampWrites) => {
-    writeView(hands);
+  /** Draws a frame; `selected` is the hand the player controls. */
+  return (hands: Hand[], selected: number, timestampWrites?: GPURenderPassTimestampWrites) => {
+    writeView(hands, selected);
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({
       colorAttachments: [{

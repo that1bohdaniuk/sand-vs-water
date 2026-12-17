@@ -21,7 +21,8 @@ struct View {
   _pad0: f32,
   _pad1: f32,
   _pad2: f32,
-  // Per hand: x and y in metres, team (0 sand, 1 water), and its tool's reach in metres.
+  // Per hand: x and y in metres, team (0 sand, 1 water, plus 2 for the hand the player controls),
+  // and its tool's reach in metres.
   hands: array<vec4f, 4>,
 }
 
@@ -105,7 +106,12 @@ fn light(normal: vec3f) -> f32 {
 }
 
 fn teamColour(team: f32) -> vec3f {
-  return select(vec3f(1.0, 0.55, 0.1), vec3f(0.35, 0.95, 1.0), team > 0.5);
+  let water = (u32(team) & 1u) == 1u;
+  return select(vec3f(1.0, 0.55, 0.1), vec3f(0.35, 0.95, 1.0), water);
+}
+
+fn selected(team: f32) -> bool {
+  return team > 1.5;
 }
 
 // Height of the top surface (ground, sand and pure water) at a point in metres.
@@ -143,9 +149,12 @@ fn clip(world: vec3f) -> vec4f {
 @fragment fn markerFragment(in: Marker) -> @location(0) vec4f {
   let d = length(in.local);
   if (d > 1.0 || (d < 0.75 && d > 0.2)) { discard; }
-  // A dark edge keeps the ring readable on sand and water alike.
+  // A dark edge keeps the ring readable on sand and water alike. The hand you play has a white
+  // edge; the others are dimmer.
   let edge = d > 0.92 || (d > 0.75 && d < 0.8);
-  return vec4f(select(teamColour(in.team), vec3f(0.08), edge), 1.0);
+  let mine = selected(in.team);
+  let colour = select(0.55 * teamColour(in.team), teamColour(in.team), mine);
+  return vec4f(select(colour, select(vec3f(0.08), vec3f(1.0), mine), edge), 1.0);
 }
 
 struct Map {
@@ -184,7 +193,9 @@ struct Map {
   if (lines && at.y > view.viewTop - 0.2 && at.y < view.viewBottom + 0.2) { colour = mix(colour, vec3f(1.0), 0.7); }
   for (var k = 0u; k < view.handCount; k++) {
     let d = distance(at, view.hands[k].xy);
-    if (d < 0.45) { colour = select(teamColour(view.hands[k].z), vec3f(0.05), d > 0.33); }
+    // The hand you play is outlined in white.
+    let outline = select(vec3f(0.05), vec3f(1.0), selected(view.hands[k].z));
+    if (d < 0.45) { colour = select(teamColour(view.hands[k].z), outline, d > 0.33); }
   }
   return vec4f(colour, 1.0);
 }

@@ -63,7 +63,8 @@ export class Feedback {
   private seen = 0;
   private shown: (Message & { until: number }) | null = null;
 
-  update(now: number, hand: Hand, held: boolean, report: ToolReport | undefined, load: Load): Message | null {
+  /** `allowed`: whether the hand's team may use tools now (the round's phase). */
+  update(now: number, hand: Hand, held: boolean, report: ToolReport | undefined, load: Load, allowed = true): Message | null {
     if (report && report.okCount > this.seen) {
       this.seen = report.okCount;
       if (report.okTool === hand.tool) {
@@ -72,7 +73,8 @@ export class Feedback {
     }
     if (held) {
       let complaint: string | null = null;
-      if (hand.tool === 'push' && hand.pushLeft <= 1e-9) complaint = 'No Push left this round';
+      if (!allowed) complaint = hand.team === 'water' ? 'The water team waits until the flood' : 'The round is over';
+      else if (hand.tool === 'push' && hand.pushLeft <= 1e-9) complaint = 'No Push left this round';
       else if (report && report.tool === hand.tool) complaint = problem(report.tool, report.code);
       const successShowing = this.shown?.ok && now < this.shown.until;
       if (complaint && !successShowing) this.shown = { text: complaint, ok: false, until: now + showFor };
