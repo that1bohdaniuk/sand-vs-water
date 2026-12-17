@@ -159,3 +159,31 @@ tile is awake, so skipping idle tiles saves nothing there.
 | Sandbox normal, stream reaching the far end, idle tiles skipped | 975 | 2.83 | 2.64 |
 
 Per pass on the flowing sandbox (GPU ms per step): split water 0.54, sand velocity 0.42, evolve deformation 0.33, extrapolate boundary 0.25, project deformation 0.23, sand height 0.22, water velocity 0.21, friction 0.18, diffuse water 0.11, water height 0.10, active tiles 0.05, drain 0.01.
+
+## Tools, 2026-12-17
+
+Each hand that uses a tool adds one small dispatch per step (one workgroup over the cells under the
+hand), and the sand now carries the Pack tool's extra cohesion with it. The new row is the flowing
+sandbox with four hands using Carry, Trench, Push and Scoop every step while sweeping back and forth.
+**Result: 1.4–2.7 ms per step; four hands with tools cost 0.03 ms, too little to see in the wall time.**
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Figure 4 piles, all tiles | 975 | 2.38 | 2.62 |
+| Figure 4 piles, idle tiles skipped | 474 | 1.84 | 2.11 |
+| Slope, dry, all tiles | 975 | 2.46 | 2.71 |
+| Slope, dry, idle tiles skipped | 0 | 1.44 | 1.67 |
+| Slope under sand and flowing water, all tiles | 975 | 2.33 | 2.48 |
+| Slope under sand and flowing water, idle tiles skipped | 535 | 1.79 | 2.09 |
+| Dam low, washing out, all tiles | 975 | 2.57 | 2.66 |
+| Dam low, washing out, idle tiles skipped | 546 | 1.85 | 2.17 |
+| Dam medium, collapsing, all tiles | 975 | 2.50 | 2.65 |
+| Dam medium, collapsing, idle tiles skipped | 429 | 1.74 | 2.03 |
+| Dam high, breaking, all tiles | 975 | 2.51 | 2.73 |
+| Dam high, breaking, idle tiles skipped | 421 | 1.83 | 2.09 |
+| Sandbox normal, stream reaching the far end, all tiles | 975 | 2.32 | 2.50 |
+| Sandbox normal, stream reaching the far end, idle tiles skipped | 975 | 2.36 | 2.49 |
+| Sandbox normal, stream and four hands using tools, all tiles | 975 | 2.41 | 2.48 |
+| Sandbox normal, stream and four hands using tools, idle tiles skipped | 975 | 2.34 | 2.43 |
+
+Per pass with four hands using tools (GPU ms per step): split water 0.48, sand velocity 0.42, evolve deformation 0.30, sand height 0.23, project deformation 0.23, extrapolate boundary 0.22, friction 0.16, water velocity 0.15, diffuse water 0.10, water height 0.08, active tiles 0.04, tools 0.03, drain 0.00.

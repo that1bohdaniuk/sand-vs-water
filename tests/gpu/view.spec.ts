@@ -20,6 +20,7 @@ test('a click on screen finds the ground cell it was aimed at', async ({ page })
 test('holding the mouse on the sandbox pours water you can see', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#overlay')).toContainText('fps');
+  await page.getByLabel('Pour water', { exact: true }).check();
   const canvas = page.locator('#view');
   const before = await canvas.screenshot();
   const box = (await canvas.boundingBox())!;
@@ -40,7 +41,7 @@ test('the parameter panel changes physics constants live', async ({ page }) => {
 test('the sand brush pours sand you can see', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#overlay')).toContainText('fps');
-  await page.getByLabel('Sand', { exact: true }).check();
+  await page.getByLabel('Pour sand', { exact: true }).check();
   const canvas = page.locator('#view');
   const before = await canvas.screenshot();
   const box = (await canvas.boundingBox())!;
@@ -59,4 +60,28 @@ test('Reset keeps slider changes, switching scenes restores defaults', async ({ 
   expect(await friction()).toBe(0.3);
   await page.locator('#panel select[name="scene"]').selectOption('Figure 4 piles');
   expect(await friction()).toBe(0.6);
+});
+
+test('number keys and the wheel switch tools, T swaps team, and the readout shows what the hand carries', async ({ page }) => {
+  await page.goto('/');
+  const overlay = page.locator('#overlay');
+  await expect(overlay).toContainText('Carry · sand hand');
+  await expect(overlay).toContainText('holds  sand 0.0 L  water 0.0 L');
+  await page.keyboard.press('3');
+  await expect(overlay).toContainText('Trench · sand hand');
+  const box = (await page.locator('#view').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 100);
+  await expect(overlay).toContainText('Pack · sand hand');
+  await page.keyboard.press('t');
+  await expect(overlay).toContainText('Fill · water hand');
+  // The water hand has four tools: 5 does nothing.
+  await page.keyboard.press('5');
+  await expect(overlay).toContainText('Fill · water hand');
+  // Digging the sandbox with Carry fills the hand.
+  await page.keyboard.press('t');
+  await page.keyboard.press('1');
+  await page.mouse.down();
+  await expect(overlay).toContainText(/holds {2}sand [1-3]\.\d L/, { timeout: 5000 });
+  await page.mouse.up();
 });

@@ -1,6 +1,7 @@
 import { gameplay, maxDiffusion, params } from '../sim/params';
 
-export type Brush = 'water' | 'sand';
+/** What the mouse button does: use the hand's tool, or pour water or sand under it (debug). */
+export type Brush = 'tools' | 'water' | 'sand';
 
 type NumberKey<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
 type Slider<T> = { key: NumberKey<T>; label: string; min: number; max: number; step: number; log?: boolean };
@@ -35,6 +36,16 @@ const gameplaySliders: Slider<typeof gameplay>[] = [
   { key: 'toolRadius', label: 'Tool radius cells', min: 2, max: 16, step: 1 },
   { key: 'cameraPanZone', label: 'Camera scroll band (share)', min: 0.05, max: 0.4, step: 0.01 },
   { key: 'cameraPanSpeed', label: 'Camera scroll speed m/s', min: 1, max: 12, step: 0.1 },
+  { key: 'sandCarry', label: 'Sand a hand carries L', min: 0.5, max: 20, step: 0.5 },
+  { key: 'digRate', label: 'Dig and drop rate L/s', min: 0.5, max: 20, step: 0.5 },
+  { key: 'waterCarry', label: 'Water a hand carries L', min: 0.5, max: 30, step: 0.5 },
+  { key: 'fillRate', label: 'Fill and scoop rate L/s', min: 0.5, max: 20, step: 0.5 },
+  { key: 'wetScoop', label: 'Wet tool scoop L', min: 0.1, max: 5, step: 0.1 },
+  { key: 'trenchRate', label: 'Trench depth rate m/s', min: 0.02, max: 1, step: 0.01 },
+  { key: 'trenchHalfWidth', label: 'Trench half width cells', min: 0.5, max: 5, step: 0.5 },
+  { key: 'trenchBankWidth', label: 'Trench bank width cells', min: 1, max: 8, step: 0.5 },
+  { key: 'packBonus', label: 'Pack cohesion bonus Pa', min: 0, max: 10000, step: 100 },
+  { key: 'packTime', label: 'Pack press time s', min: 0.1, max: 3, step: 0.1 },
 ];
 
 /** Builds the panel: brush choice, a reset button and live sliders for the physics constants. */
@@ -50,18 +61,19 @@ type Handlers = {
 export function createPanel(element: HTMLElement, sceneNames: string[], { onScene, onReset, onChange }: Handlers) {
   const refreshers: (() => void)[] = [];
   const state = {
-    brush: 'water' as Brush,
+    brush: 'tools' as Brush,
     /** Moves every slider to the current parameter values, after a scene changed them. */
     refresh: () => refreshers.forEach((r) => r()),
   };
 
   const brushes = document.createElement('fieldset');
-  brushes.innerHTML = '<legend>Brush</legend>';
-  for (const brush of ['water', 'sand'] as const) {
+  brushes.innerHTML = '<legend>Button</legend>';
+  const brushNames: Record<Brush, string> = { tools: 'Tools', water: 'Pour water', sand: 'Pour sand' };
+  for (const brush of ['tools', 'water', 'sand'] as const) {
     const label = document.createElement('label');
     const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'brush', checked: brush === state.brush });
     input.addEventListener('change', () => (state.brush = brush));
-    label.append(input, brush === 'water' ? 'Water' : 'Sand');
+    label.append(input, brushNames[brush]);
     brushes.append(label);
   }
   const sceneRow = document.createElement('label');

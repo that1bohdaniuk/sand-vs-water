@@ -105,6 +105,21 @@ export const gameplay = {
   tapZone: 1,
   /** Radius of the area a hand's tool works on, in cells. */
   toolRadius: 6,
+  /** Sand a hand can carry, litres, and how fast Carry digs and drops it, litres per second. */
+  sandCarry: 3,
+  digRate: 3,
+  /** Water a water hand can carry, litres, and how fast it fills, scoops and wets, litres per second. */
+  waterCarry: 5,
+  fillRate: 2.5,
+  /** Water the sand team's Wet tool scoops at a time, litres. */
+  wetScoop: 0.5,
+  /** Trench: how fast it digs, metres of depth per second, the channel's half width and each bank's width, cells. */
+  trenchRate: 0.2,
+  trenchHalfWidth: 1.5,
+  trenchBankWidth: 3,
+  /** Extra cohesion Pack gives a patch, Pa, and how long a press takes to give all of it, seconds. */
+  packBonus: 3000,
+  packTime: 0.5,
   /**
    * Share of the view's height, at the top and at the bottom, where the pointer scrolls the camera.
    * In the middle rectangle between the two bands the camera stays still.

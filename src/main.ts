@@ -2,8 +2,9 @@ import { createOverlay } from './debug/overlay';
 import { createPanel } from './debug/panel';
 import { PassTimer } from './debug/timing';
 import { initGPU, showError } from './gpu/device';
-import { Hand } from './game/hand';
+import { Hand, teamTools } from './game/hand';
 import { PanCamera } from './game/pan';
+import { advance, type Player } from './game/play';
 import { stepsFor } from './loop';
 import { follow, pointOnPlane } from './render/camera';
 import { createRenderer } from './render/renderer';
@@ -12,7 +13,7 @@ import { figure4 } from './scenes/piles';
 import { sandbox } from './scenes/sandbox';
 import { slope } from './scenes/slope';
 import { defaults, gameplay, gameplayDefaults, params } from './sim/params';
-import { Simulator, type Scene } from './sim/simulator';
+import { Simulator, type Load, type Scene } from './sim/simulator';
 
 const scenes: Scene[] = [
   sandbox('normal'), sandbox('easy'), sandbox('hard'),
@@ -29,22 +30,22 @@ async function main() {
   const pointer = trackPointer(canvas);
   const width = params.gridWidth * params.cellSize;
   const start = { x: width / 2, y: 1.5 };
-  const hand = new Hand('sand', start);
+  const player: Player = { hand: new Hand('sand', start), target: { ...start }, held: false };
   /** Height of the starting surface (ground and sand) under a point in metres, for aiming. */
   const surfaceAt = (x: number, y: number) => {
     const cx = Math.min(params.gridWidth - 1, Math.max(0, Math.floor(x / params.cellSize)));
     const cy = Math.min(params.gridHeight - 1, Math.max(0, Math.floor(y / params.cellSize)));
     return (scene.terrain?.(cx, cy) ?? 0) + (scene.sand?.(cx, cy) ?? 0);
   };
-  let target = { ...hand.pos };
   const view = new PanCamera(3);
   /** A new or reset sandbox starts with the hand still, at the top. */
   const restart = () => {
-    hand.pos = { ...start };
-    hand.vel = { x: 0, y: 0 };
-    target = { ...start };
+    player.hand.pos = { ...start };
+    player.hand.vel = { x: 0, y: 0 };
+    player.target = { ...start };
     view.y = 3;
   };
+  listenForTools(canvas, () => player.hand, (hand) => (player.hand = hand));
   const panel = createPanel(document.getElementById('panel')!, scenes.map((s) => s.name), {
     // A new scene starts from the default parameters plus its own.
     onScene: (name) => {
@@ -65,6 +66,7 @@ async function main() {
   const timer = new PassTimer(device);
   const overlay = createOverlay(document.getElementById('overlay')!);
   const goal = trackGoal(simulator);
+  const loads = trackLoads(simulator);
 
   let frames = 0;
   let last = performance.now();
@@ -79,26 +81,71 @@ async function main() {
     const wholeStep = frames++ % 2 === 0;
     // The hand chases the point under the mouse. The camera holds still until the mouse is at the
     // top or bottom edge of the view, and then scrolls, taking the point under the mouse along.
+    const { hand } = player;
     const aim = pointer.at && pointOnPlane(pointer.at[0], pointer.at[1], surfaceAt(hand.pos.x, hand.pos.y));
-    if (aim) target = aim;
+    if (aim) player.target = aim;
+    // The button uses the hand's tool, unless the panel's debug brush is on.
+    player.held = pointer.held && panel.brush === 'tools';
     for (let i = 0; i < steps; i++) {
       view.update(pointer.at?.[1] ?? null, params.stepMs / 1000);
-      hand.update(target, params.stepMs / 1000);
       // While the button is held, the debug brush pours under the hand.
       const [x, y] = [hand.pos.x / params.cellSize, hand.pos.y / params.cellSize];
       if (pointer.held && y >= 0 && panel.brush === 'sand') simulator.addSand(x, y, params.pourRadius, params.pourPerStep);
       if (pointer.held && y >= 0 && panel.brush === 'water') simulator.addWater(x, y, params.pourRadius, params.pourPerStep);
-      simulator.step(wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes });
+      advance(simulator, [player], 1, () => (wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes }));
     }
     follow(width / 2, view.y, surfaceAt(width / 2, view.y));
 
-    render([hand], timer.writes('render'));
+    render([player.hand], timer.writes('render'));
 
     timer.collect();
-    overlay(now, () => timer.takeAverages(), timer.supported, scene.drain ? [`past the far end  ${goal().toFixed(1)} L`] : []);
+    const carried = loads()[0];
+    // Short lines, so the readout stays clear of the minimap.
+    const status = [
+      `${toolName(hand.tool)} · ${hand.team} hand`,
+      `keys 1-${teamTools[hand.team].length}, wheel; T team`,
+      `holds  sand ${(1000 * carried.sand).toFixed(1)} L  water ${(1000 * carried.water).toFixed(1)} L`,
+    ];
+    if (scene.drain) status.push(`past the far end  ${goal().toFixed(1)} L`);
+    overlay(now, () => timer.takeAverages(), timer.supported, status);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+}
+
+const toolName = (tool: string) => tool[0].toUpperCase() + tool.slice(1);
+
+/**
+ * Number keys and the mouse wheel choose the hand's tool (only its team's). T swaps the hand to the
+ * other team, to try the water tools until the round has hands for both teams.
+ */
+function listenForTools(canvas: HTMLCanvasElement, hand: () => Hand, swap: (hand: Hand) => void) {
+  window.addEventListener('keydown', (event) => {
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+    if (event.key >= '1' && event.key <= '9') hand().selectTool(Number(event.key));
+    if (event.key === 't' || event.key === 'T') {
+      const old = hand();
+      const other = new Hand(old.team === 'sand' ? 'water' : 'sand', old.pos);
+      other.vel = { ...old.vel };
+      swap(other);
+    }
+  });
+  canvas.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    hand().cycleTool(Math.sign(event.deltaY));
+  }, { passive: false });
+}
+
+/** What each hand carries, read from the GPU a few times a second without waiting for it. */
+function trackLoads(simulator: Simulator) {
+  let loads: Load[] = [{ sand: 0, sandWater: 0, water: 0 }];
+  let reading = false;
+  setInterval(() => {
+    if (reading) return;
+    reading = true;
+    simulator.loads.then((l) => (loads = l)).finally(() => (reading = false));
+  }, 200);
+  return () => loads;
 }
 
 /** The litres past the far end, read from the GPU a few times a second without waiting for it. */

@@ -1,9 +1,16 @@
 import { gameplay, params } from '../sim/params';
+import type { Tool } from '../sim/tools';
 
 /** A point or direction on the sandbox in metres: x across, y along it from the tap end. */
 export type Vec2 = { x: number; y: number };
 
 export type Team = 'sand' | 'water';
+
+/** The tools each team has, in the order of the number keys. The water hand never touches sand. */
+export const teamTools: Record<Team, readonly Tool[]> = {
+  sand: ['carry', 'shove', 'trench', 'pack', 'wet'],
+  water: ['fill', 'scoop', 'push', 'splash'],
+};
 
 /**
  * A player's floating hand. Each step it chases its target (the pointer) with limited speed and
@@ -13,9 +20,33 @@ export type Team = 'sand' | 'water';
 export class Hand {
   pos: Vec2;
   vel: Vec2 = { x: 0, y: 0 };
+  private current: Tool;
 
   constructor(readonly team: Team, start: Vec2) {
     this.pos = { ...start };
+    this.current = teamTools[team][0];
+  }
+
+  /** The tool in hand. Only the team's own tools can be chosen; others are ignored. */
+  get tool(): Tool {
+    return this.current;
+  }
+
+  set tool(tool: Tool) {
+    if (teamTools[this.team].includes(tool)) this.current = tool;
+  }
+
+  /** Chooses the team's tool number `n` (1 = first); numbers past the team's tools are ignored. */
+  selectTool(n: number): void {
+    const tools = teamTools[this.team];
+    if (n >= 1 && n <= tools.length) this.current = tools[n - 1];
+  }
+
+  /** Moves `step` places along the team's tools, wrapping around (the mouse wheel). */
+  cycleTool(step: number): void {
+    const tools = teamTools[this.team];
+    const at = tools.indexOf(this.current);
+    this.current = tools[(((at + step) % tools.length) + tools.length) % tools.length];
   }
 
   update(target: Vec2, dt: number): void {

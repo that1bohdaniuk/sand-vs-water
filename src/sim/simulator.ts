@@ -1,5 +1,6 @@
 import { createFields, locate, type FieldName, type Fields, type PairName } from './fields';
-import { lame, maxDiffusion, maxSpeed, params, sandSubstepSeconds, substepSeconds, type Params } from './params';
+import { gameplay, lame, maxDiffusion, maxSpeed, params, sandSubstepSeconds, substepSeconds, type Params } from './params';
+import { toolInfo, toolNumbers, type Tool, type ToolFamily } from './tools';
 import activeTilesCode from './shaders/active-tiles.wgsl?raw';
 import activityCode from './shaders/activity.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
@@ -18,6 +19,24 @@ import sandHeightCode from './shaders/sand-height.wgsl?raw';
 import splitHeightCode from './shaders/split-height.wgsl?raw';
 import splitVelocityCode from './shaders/split-velocity.wgsl?raw';
 import velocityCode from './shaders/velocity.wgsl?raw';
+import toolCarryCode from './shaders/tool-carry.wgsl?raw';
+import toolCommon from './shaders/tool-common.wgsl?raw';
+import toolPackCode from './shaders/tool-pack.wgsl?raw';
+import toolSandCommon from './shaders/tool-sand-common.wgsl?raw';
+import toolTrenchCode from './shaders/tool-trench.wgsl?raw';
+import toolVelocityCode from './shaders/tool-velocity.wgsl?raw';
+import toolWaterCode from './shaders/tool-water.wgsl?raw';
+
+/** A point or direction in metres (or m/s): x across the sandbox, y along it from the tap end. */
+export type Vec2 = { x: number; y: number };
+
+/** What one hand carries, in cubic metres: sand, the water inside that sand, and water on its own. */
+export type Load = { sand: number; sandWater: number; water: number };
+
+/** Most hands the tools keep loads for (tool-common.wgsl's `loads`). */
+export const maxHands = 4;
+
+type PendingTool = { tool: Tool; at: Vec2; dir: Vec2; held: boolean };
 
 /** A rectangle of cells (corners included) that adds water at `rate` cubic metres per second. */
 export type Inlet = { x0: number; y0: number; x1: number; y1: number; rate: number };
@@ -133,6 +152,14 @@ export class Simulator {
   private readonly drainPasses: Pass[];
   /** Microlitres that left through the far edge since the scene loaded (see drain.wgsl). */
   private readonly goal: GPUBuffer;
+  /** What each hand carries (tool-common.wgsl's Load), and each hand's tool settings. */
+  private readonly loadBuffer: GPUBuffer;
+  private readonly toolUniforms: GPUBuffer[];
+  private readonly toolPipelines: Record<ToolFamily, GPUComputePipeline>;
+  /** Bind groups by family, then hand, then buffer arrangement. */
+  private readonly toolGroups: Record<ToolFamily, GPUBindGroup[][]>;
+  /** Tools to apply at the start of the next step, by hand. */
+  private pending: (PendingTool | undefined)[] = [];
   private phase = 0;
   private inlet?: Inlet;
   private drain = false;
@@ -182,10 +209,10 @@ export class Simulator {
     // The `for i ← 1 to T` loop, with a sand time step of 1/T.
     const sandSubstep = [
       spec('extrapolate boundary', pipeline(extrapolateCode), ['hs', 'velS', 'deform'], ['velS', 'deform'], sand),
-      spec('sand height', pipeline(sandHeightCode), ['hs', 'velS', 'deform'], ['hs', 'deform'], sand),
+      spec('sand height', pipeline(sandHeightCode), ['hs', 'velS', 'deform', 'pack'], ['hs', 'deform', 'pack'], sand),
       spec('sand velocity', velocity[2], [H, zero, 'hs', 'hw', 'velS', 'hs'], ['velS'], sand),
       spec('sand velocity', pipeline(exchangeCode), ['hs', 'hwMixed', 'velS', 'velM'], ['velS', 'velM'], sand),
-      spec('project deformation', pipeline(projectStressCode), ['hs', 'hw', 'hwMixed', 'deform'], ['deform', stress], sand),
+      spec('project deformation', pipeline(projectStressCode), ['hs', 'hw', 'hwMixed', 'deform', 'pack'], ['deform', stress], sand),
       spec('evolve deformation', pipeline(internalForceCode), ['hs', stress, 'velS'], ['velS'], sand),
       spec('evolve deformation', pipeline(deformCode), ['hs', 'deform', 'velS'], ['deform'], sand),
       ...sandSplit,
@@ -218,6 +245,41 @@ export class Simulator {
       workgroups: [1, 1],
     }));
 
+    this.loadBuffer = device.createBuffer({ size: 16 * maxHands, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    this.toolUniforms = Array.from({ length: maxHands }, () => uniform(64));
+    const toolPipeline = (...code: string[]) => device.createComputePipeline({
+      layout: 'auto',
+      compute: { module: device.createShaderModule({ code: [common, plasticity, toolCommon, ...code].join('') }) },
+    });
+    this.toolPipelines = {
+      carry: toolPipeline(toolSandCommon, toolCarryCode),
+      trench: toolPipeline(toolSandCommon, toolTrenchCode),
+      pack: toolPipeline(toolPackCode),
+      velocity: toolPipeline(toolVelocityCode),
+      water: toolPipeline(toolWaterCode),
+    };
+    // Each family's own fields from binding 2 on (see its shader), and whether it uses the loads.
+    const toolFields: Record<ToolFamily, { fields: PairName[]; loads: boolean }> = {
+      carry: { fields: ['hs', 'hwMixed', 'deform', 'pack'], loads: true },
+      trench: { fields: ['hs', 'hwMixed', 'deform', 'pack'], loads: false },
+      pack: { fields: ['hs', 'pack'], loads: false },
+      velocity: { fields: ['hs', 'hw', 'velS', 'velW'], loads: false },
+      water: { fields: ['hs', 'hw', 'hwMixed'], loads: true },
+    };
+    this.toolGroups = Object.fromEntries(Object.entries(toolFields).map(([family, { fields, loads }]) => {
+      const p = this.toolPipelines[family as ToolFamily];
+      return [family, this.toolUniforms.map((toolUniform) => this.parities.map((parity) => {
+        const entries: GPUBindGroupEntry[] = [
+          { binding: 0, resource: { buffer: water } },
+          { binding: 1, resource: { buffer: toolUniform } },
+          ...fields.map((f, k) => ({ binding: 2 + k, resource: { buffer: this.fields.pairs[f][parity[f]] } })),
+          { binding: 9, resource: { buffer: activity } },
+        ];
+        if (loads) entries.push({ binding: 8, resource: { buffer: this.loadBuffer } });
+        return device.createBindGroup({ layout: p.getBindGroupLayout(0), entries });
+      }))];
+    })) as Record<ToolFamily, GPUBindGroup[][]>;
+
     this.pourPipeline = device.createComputePipeline({
       layout: 'auto',
       compute: { module: device.createShaderModule({ code: pourCode }) },
@@ -244,6 +306,8 @@ export class Simulator {
     this.drain = scene.drain ?? false;
     const { queue } = this.device;
     queue.writeBuffer(this.goal, 0, new Uint32Array(2));
+    queue.writeBuffer(this.loadBuffer, 0, new Uint32Array(4 * maxHands));
+    this.pending = [];
     queue.writeBuffer(this.fields.H, 0, grid(scene.terrain));
     queue.writeBuffer(this.current('hs'), 0, grid(scene.sand));
     queue.writeBuffer(this.current('hw'), 0, grid(scene.water));
@@ -252,6 +316,7 @@ export class Simulator {
     const undeformed = new Float32Array(4 * cells);
     for (let i = 0; i < cells; i++) undeformed.set([0, 1, 0, 1], 4 * i);
     queue.writeBuffer(this.current('deform'), 0, undeformed);
+    queue.writeBuffer(this.current('pack'), 0, new Float32Array(cells));
     this.wake();
   }
 
@@ -278,6 +343,29 @@ export class Simulator {
     this.pour(this.current('hs'), { x, y, radius }, volume);
   }
 
+  /**
+   * Has hand `hand` use `tool` at the start of the next step: at `at` (metres), with the hand moving
+   * at `dir` (m/s), and the button `held` or not. Call it once per step for each hand.
+   */
+  applyTool(hand: number, tool: Tool, at: Vec2, dir: Vec2, held: boolean): void {
+    if (hand < 0 || hand >= maxHands) throw new Error(`hand must be 0 to ${maxHands - 1}`);
+    this.pending[hand] = { tool, at: { ...at }, dir: { ...dir }, held };
+  }
+
+  /** Applies the tools waiting for the next step now, without stepping. For tests. */
+  flushTools(): void {
+    this.device.queue.writeBuffer(this.waterUniforms, 0, packUniforms(substepSeconds(), this.width, this.height));
+    const encoder = this.device.createCommandEncoder();
+    this.encodeTools(encoder);
+    this.device.queue.submit([encoder.finish()]);
+  }
+
+  /** What each hand carries, in cubic metres. Small and async. */
+  get loads(): Promise<Load[]> {
+    return this.readBuffer(this.loadBuffer).then((data) =>
+      Array.from({ length: maxHands }, (_, k) => ({ sand: data[4 * k], sandWater: data[4 * k + 1], water: data[4 * k + 2] })));
+  }
+
   step(timing?: StepTiming): void {
     const { queue } = this.device;
     if (this.inlet) {
@@ -288,6 +376,7 @@ export class Simulator {
     queue.writeBuffer(this.sandUniforms, 0, packUniforms(sandSubstepSeconds(), this.width, this.height, false));
 
     const encoder = this.device.createCommandEncoder();
+    this.encodeTools(encoder, timing && 'perPass' in timing ? timing.perPass : undefined);
     const passes = this.drain ? [this.drainPasses[this.phase], ...this.sequences[this.phase]] : this.sequences[this.phase];
     passes.forEach((p, k) => {
       let timestampWrites: GPUComputePassTimestampWrites | undefined;
@@ -345,6 +434,29 @@ export class Simulator {
     }
     const area = params.cellSize ** 2;
     return { water: water * area, sand: sand * area, maxSpeed: speed, hasNaN };
+  }
+
+  /** Records the pending tools, one dispatch each, on the current buffers, and clears them. */
+  private encodeTools(encoder: GPUCommandEncoder, perPass?: (name: string) => GPUComputePassTimestampWrites | undefined): void {
+    this.pending.forEach((use, hand) => {
+      if (!use) return;
+      const { family, id } = toolInfo[use.tool];
+      const { rate, capacity } = toolNumbers(use.tool);
+      const data = new ArrayBuffer(64);
+      new Float32Array(data, 0, 8).set([
+        use.at.x / params.cellSize, use.at.y / params.cellSize, use.dir.x, use.dir.y,
+        gameplay.toolRadius, params.stepMs / 1000, rate, capacity,
+      ]);
+      new Uint32Array(data, 32, 5).set([hand, id, use.held ? 1 : 0, use.at.y < 0 ? 1 : 0, params.idleSteps]);
+      new Float32Array(data, 52, 2).set([gameplay.trenchHalfWidth, gameplay.trenchBankWidth]);
+      this.device.queue.writeBuffer(this.toolUniforms[hand], 0, data);
+      const pass = encoder.beginComputePass({ timestampWrites: perPass?.('tools') });
+      pass.setPipeline(this.toolPipelines[family]);
+      pass.setBindGroup(0, this.toolGroups[family][hand][this.phase]);
+      pass.dispatchWorkgroups(1);
+      pass.end();
+    });
+    this.pending = [];
   }
 
   /** Binds every pass of a step for a starting arrangement of the pairs; returns where it ends. */

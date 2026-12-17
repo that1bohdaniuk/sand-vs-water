@@ -43,27 +43,45 @@ try {
     scenes['Dam high, breaking'] = dam('high');
     // Water soaks in slowly here, so a 50 L/s stream from the top runs over the sand to the far end.
     scenes['Sandbox normal, stream reaching the far end'] = { ...sandbox('normal'), inlet: { x0: 46, y0: 0, x1: 57, y1: 3, rate: 0.05 } };
+    // The same, with four hands using tools every step, each sweeping back and forth.
+    scenes['Sandbox normal, stream and four hands using tools'] = scenes['Sandbox normal, stream reaching the far end'];
+    warmup['Sandbox normal, stream and four hands using tools'] = 1800;
+    const handsAt = (name, step) => {
+      if (!name.includes('four hands')) return [];
+      const sweep = Math.sin(step / 40);
+      return [
+        ['carry', { x: 1.5 + sweep, y: 8 }, { x: Math.cos(step / 40) * 1.5, y: 0 }],
+        ['trench', { x: 2.6, y: 15 + 2 * sweep }, { x: 0, y: Math.cos(step / 40) * 3 }],
+        ['push', { x: 3.5 + sweep, y: 22 }, { x: 2, y: 1 }],
+        ['scoop', { x: 2.6, y: 26 + sweep }, { x: 0, y: 0 }],
+      ];
+    };
+    let toolStep = 0;
+    const step = (sim, name, timing) => {
+      handsAt(name, toolStep++).forEach(([tool, at, dir], k) => sim.applyTool(k, tool, at, dir, true));
+      sim.step(timing);
+    };
     const out = {};
     for (const [name, scene] of Object.entries(scenes)) for (const skip of [false, true]) {
       Object.assign(params, defaults, { skipIdleTiles: skip });
       const sim = new Simulator(device);
       sim.load(scene);
       for (let i = 0; i < (warmup[name] ?? 120); i++) {
-        sim.step();
+        step(sim, name);
         if (i % 200 === 199) await device.queue.onSubmittedWorkDone();
       }
       await device.queue.onSubmittedWorkDone();
 
       // Wall clock: GPU and CPU together, 300 steps back to back.
       const t0 = performance.now();
-      for (let i = 0; i < 300; i++) sim.step();
+      for (let i = 0; i < 300; i++) step(sim, name);
       await device.queue.onSubmittedWorkDone();
       const wall = (performance.now() - t0) / 300;
 
       // Per pass: GPU timestamps, one step per frame for 120 frames.
       const timer = new PassTimer(device);
       for (let i = 0; i < 120; i++) {
-        sim.step({ perPass: timer.writes });
+        step(sim, name, { perPass: timer.writes });
         timer.collect();
         await device.queue.onSubmittedWorkDone();
         await new Promise((r) => setTimeout(r, 0));
