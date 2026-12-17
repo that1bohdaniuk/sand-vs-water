@@ -79,7 +79,7 @@ test('wet sand at the best saturation stands taller than dry or soaked sand', as
       await run(sim, 1500);
       let sum = 0, cells = 0;
       (await sim.readField('hs')).forEach((h, i) => {
-        if (Math.hypot((i % n) + 0.5 - n / 2, Math.floor(i / n) + 0.5 - n / 2) < 14) { sum += h; cells++; }
+        if (Math.hypot((i % nx) + 0.5 - nx / 2, Math.floor(i / nx) + 0.5 - ny / 2) < 14) { sum += h; cells++; }
       });
       out[phi] = sum / cells;
     }

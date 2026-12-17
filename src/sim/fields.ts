@@ -1,5 +1,3 @@
-import { params } from './params';
-
 /** Fields that change during a step. Each has two buffers: passes read one and write the other. */
 const pairs = { hs: 1, hw: 1, hwMixed: 1, velW: 2, velM: 2, velS: 2, deform: 4 } as const;
 export type PairName = keyof typeof pairs;
@@ -9,7 +7,8 @@ const deformationNames = { theta: 0, Pxx: 1, Pxy: 2, Pyy: 3 } as const;
 export type FieldName = 'H' | 'hs' | 'hw' | 'hwMixed' | keyof typeof velocityNames | keyof typeof deformationNames;
 
 /**
- * GPU buffers on a MAC grid. Heights sit at cell centres: ground `H`, sand `hs`, pure water
+ * GPU buffers on a MAC grid of `width` x `height` cells, row by row: cell (x, y) is at
+ * y * width + x. Heights sit at cell centres: ground `H`, sand `hs`, pure water
  * `hw` and water inside sand `hwMixed`. Each layer's velocity is one buffer of pairs: for cell
  * i, `.x` is the speed through its east face (u) and `.y` through its south face (v). The
  * outermost east and south faces are walls and stay 0. The sand's deformation gradient
@@ -17,9 +16,9 @@ export type FieldName = 'H' | 'hs' | 'hw' | 'hwMixed' | keyof typeof velocityNam
  * between two passes. Tiles of 8x8 cells carry an idle counter (`activity`) and a flag saying
  * whether they are simulated this step (`active`).
  */
-export function createFields(device: GPUDevice) {
-  const cells = params.grid * params.grid;
-  const tiles = (params.grid / 8) ** 2;
+export function createFields(device: GPUDevice, width: number, height: number) {
+  const cells = width * height;
+  const tiles = (width / 8) * (height / 8);
   const buffer = (label: string, size: number) => device.createBuffer({
     label,
     size,

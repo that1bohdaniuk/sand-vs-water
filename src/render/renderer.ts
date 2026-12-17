@@ -13,13 +13,13 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     usage: GPUTextureUsage.RENDER_ATTACHMENT,
   }).createView();
 
-  const n = params.grid;
-  const indices = new Uint32Array((n - 1) * (n - 1) * 6);
+  const { width, height } = simulator;
+  const indices = new Uint32Array((width - 1) * (height - 1) * 6);
   let k = 0;
-  for (let y = 0; y < n - 1; y++) {
-    for (let x = 0; x < n - 1; x++) {
-      const i = y * n + x;
-      indices.set([i, i + n, i + 1, i + 1, i + n, i + n + 1], k);
+  for (let y = 0; y < height - 1; y++) {
+    for (let x = 0; x < width - 1; x++) {
+      const i = y * width + x;
+      indices.set([i, i + width, i + 1, i + 1, i + width, i + width + 1], k);
       k += 6;
     }
   }
@@ -29,8 +29,8 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
   const uniforms = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const data = new ArrayBuffer(48);
   new Float32Array(data, 0, 8).set([...camera.eye, camera.sin, camera.cos, camera.tan, camera.near, camera.far]);
-  new Uint32Array(data, 32, 1)[0] = n;
-  new Float32Array(data, 36, 2).set([params.cellSize, params.dryDepth]);
+  new Uint32Array(data, 32, 2).set([width, height]);
+  new Float32Array(data, 40, 2).set([params.cellSize, params.dryDepth]);
   device.queue.writeBuffer(uniforms, 0, data);
 
   const layout = device.createBindGroupLayout({

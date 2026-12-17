@@ -15,7 +15,7 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_id) tile: v
   if (max(speed.x, speed.y) > P.idleSpeed) { atomicStore(&moving, 1u); }
   workgroupBarrier();
   if (k == 0u) {
-    let t = tile.y * (P.n / 8u) + tile.x;
+    let t = tile.y * (P.width / 8u) + tile.x;
     if (atomicLoad(&moving) != 0u) {
       activity[t] = u32(P.idleSteps);
     } else {

@@ -5,12 +5,12 @@
 @group(0) @binding(4) var<storage, read_write> velOut: array<vec2f>;
 
 fn uAt(x: i32, y: i32) -> f32 {
-  if (x < 0 || x >= last() || y < 0 || y > last()) { return 0.0; }
+  if (x < 0 || x >= lastX() || y < 0 || y > lastY()) { return 0.0; }
   return vel[index(x, y)].x;
 }
 
 fn vAt(x: i32, y: i32) -> f32 {
-  if (y < 0 || y >= last() || x < 0 || x > last()) { return 0.0; }
+  if (y < 0 || y >= lastY() || x < 0 || x > lastX()) { return 0.0; }
   return vel[index(x, y)].y;
 }
 
@@ -28,7 +28,7 @@ fn slowed(a: u32, b: u32, along: f32, side: f32) -> f32 {
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= P.n || id.y >= P.n) { return; }
+  if (outsideGrid(id)) { return; }
   // Idle tile: keep every value (the other buffer of each pair must match).
   if (!tileActive(i32(id.x), i32(id.y))) {
     let c = index(i32(id.x), i32(id.y));
@@ -39,11 +39,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let y = i32(id.y);
   let i = index(x, y);
   var out = vec2f(0.0);
-  if (x < last()) {
+  if (x < lastX()) {
     let side = 0.25 * (vAt(x, y) + vAt(x + 1, y) + vAt(x, y - 1) + vAt(x + 1, y - 1));
     out.x = slowed(i, index(x + 1, y), vel[i].x, side);
   }
-  if (y < last()) {
+  if (y < lastY()) {
     let side = 0.25 * (uAt(x, y) + uAt(x - 1, y) + uAt(x, y + 1) + uAt(x - 1, y + 1));
     out.y = slowed(i, index(x, y + 1), vel[i].y, side);
   }

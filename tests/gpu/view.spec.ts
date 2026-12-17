@@ -5,7 +5,7 @@ test('a click on screen finds the ground cell it was aimed at', async ({ page })
   const errors = await page.evaluate(async () => {
     const { project, pick } = await import('/src/render/camera.ts');
     const { slopeHeight } = await import('/src/scenes/slope.ts');
-    return [[40, 30], [128, 128], [200, 230]].map(([x, y]) => {
+    return [[20, 30], [52, 300], [90, 560]].map(([x, y]) => {
       const [sx, sy] = project(x, y, slopeHeight(x, y));
       const hit = pick(sx, sy, slopeHeight)!;
       return Math.hypot(hit[0] - x, hit[1] - y);

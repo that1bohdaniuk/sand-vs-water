@@ -24,7 +24,6 @@ try {
     const { dam } = await import('/src/scenes/dam.ts');
     const { defaults } = await import('/src/sim/params.ts');
     const device = await initGPU();
-    const n = params.grid;
 
     const scenes = {
       'Figure 4 piles': figure4,
@@ -33,7 +32,7 @@ try {
         name: 'busy',
         terrain: slopeHeight,
         sand: () => 0.1,
-        water: (x, y) => (y < n / 3 ? 0.15 : 0),
+        water: (x, y) => (y < params.gridHeight / 3 ? 0.15 : 0),
       },
     };
     // Steps to run before measuring: the dams are measured while they break.

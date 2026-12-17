@@ -65,16 +65,19 @@ type PassSpec = {
   idleAware?: boolean;
 };
 
-type Pass = { name: string; pipeline: GPUComputePipeline; groups: GPUBindGroup[]; workgroups: number };
+type Pass = { name: string; pipeline: GPUComputePipeline; groups: GPUBindGroup[]; workgroups: [number, number] };
 
 type Parity = Record<PairName, number>;
 
-/** The shader parameters (common.wgsl's Params) for a time step of `dt` seconds. */
-export function packUniforms(dt: number): ArrayBuffer {
-  const data = new ArrayBuffer(96);
-  new Uint32Array(data, 0, 1)[0] = params.grid;
+/** Bytes of common.wgsl's Params, rounded up to a multiple of 16. */
+const uniformBytes = 112;
+
+/** The shader parameters (common.wgsl's Params) for a grid of `width` x `height` cells and a time step of `dt` seconds. */
+export function packUniforms(dt: number, width = params.gridWidth, height = params.gridHeight): ArrayBuffer {
+  const data = new ArrayBuffer(uniformBytes);
+  new Uint32Array(data, 0, 2).set([width, height]);
   const { shear, lambda } = lame();
-  new Float32Array(data, 4, 23).set([
+  new Float32Array(data, 8, 23).set([
     dt,
     params.cellSize,
     params.gravity,
@@ -104,6 +107,9 @@ export function packUniforms(dt: number): ArrayBuffer {
 }
 
 export class Simulator {
+  /** Cells across (x) and along (y) the sandbox, fixed when the simulator is created. */
+  readonly width: number;
+  readonly height: number;
   readonly fields: Fields;
 
   private readonly waterUniforms: GPUBuffer;
@@ -117,11 +123,13 @@ export class Simulator {
   private inlet?: Inlet;
 
   constructor(private readonly device: GPUDevice) {
-    if (params.grid % 8 !== 0) throw new Error('grid must be a multiple of 8 (tile size)');
-    this.fields = createFields(device);
+    this.width = params.gridWidth;
+    this.height = params.gridHeight;
+    if (this.width % 8 !== 0 || this.height % 8 !== 0) throw new Error('grid width and height must be multiples of 8 (tile size)');
+    this.fields = createFields(device, this.width, this.height);
     const uniform = (size: number) => device.createBuffer({ size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    this.waterUniforms = uniform(96);
-    this.sandUniforms = uniform(96);
+    this.waterUniforms = uniform(uniformBytes);
+    this.sandUniforms = uniform(uniformBytes);
     this.pourUniforms = uniform(48);
 
     const pipeline = (code: string, constants?: Record<string, number>) => device.createComputePipeline({
@@ -196,10 +204,11 @@ export class Simulator {
 
   /** Loads a scene. With `applyParams` false, the scene's own parameters are not applied. */
   load(scene: Scene, { applyParams = true } = {}): void {
-    const n = params.grid;
+    const { width, height } = this;
+    const cells = width * height;
     const grid = (f?: (x: number, y: number) => number) => {
-      const values = new Float32Array(n * n);
-      if (f) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) values[y * n + x] = f(x, y);
+      const values = new Float32Array(cells);
+      if (f) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) values[y * width + x] = f(x, y);
       return values;
     };
     this.phase = 0;
@@ -210,16 +219,16 @@ export class Simulator {
     queue.writeBuffer(this.current('hs'), 0, grid(scene.sand));
     queue.writeBuffer(this.current('hw'), 0, grid(scene.water));
     queue.writeBuffer(this.current('hwMixed'), 0, grid(scene.mixed));
-    for (const v of ['velW', 'velM', 'velS'] as const) queue.writeBuffer(this.current(v), 0, new Float32Array(2 * n * n));
-    const undeformed = new Float32Array(4 * n * n);
-    for (let i = 0; i < n * n; i++) undeformed.set([0, 1, 0, 1], 4 * i);
+    for (const v of ['velW', 'velM', 'velS'] as const) queue.writeBuffer(this.current(v), 0, new Float32Array(2 * cells));
+    const undeformed = new Float32Array(4 * cells);
+    for (let i = 0; i < cells; i++) undeformed.set([0, 1, 0, 1], 4 * i);
     queue.writeBuffer(this.current('deform'), 0, undeformed);
     this.wake();
   }
 
   /** Simulates every tile again, for instance after a parameter changed. */
   wake(): void {
-    const tiles = (params.grid / 8) ** 2;
+    const tiles = (this.width / 8) * (this.height / 8);
     this.device.queue.writeBuffer(this.fields.activity, 0, new Uint32Array(tiles).fill(params.idleSteps));
     this.device.queue.writeBuffer(this.fields.active, 0, new Uint32Array(tiles).fill(1));
   }
@@ -246,8 +255,8 @@ export class Simulator {
       const { x0, y0, x1, y1, rate } = this.inlet;
       this.pour(this.current('hw'), { x0, y0, x1, y1 }, (rate * params.stepMs) / 1000);
     }
-    queue.writeBuffer(this.waterUniforms, 0, packUniforms(substepSeconds()));
-    queue.writeBuffer(this.sandUniforms, 0, packUniforms(sandSubstepSeconds()));
+    queue.writeBuffer(this.waterUniforms, 0, packUniforms(substepSeconds(), this.width, this.height));
+    queue.writeBuffer(this.sandUniforms, 0, packUniforms(sandSubstepSeconds(), this.width, this.height));
 
     const encoder = this.device.createCommandEncoder();
     const passes = this.sequences[this.phase];
@@ -264,7 +273,7 @@ export class Simulator {
       const compute = encoder.beginComputePass({ timestampWrites });
       compute.setPipeline(p.pipeline);
       p.groups.forEach((g, k) => compute.setBindGroup(k, g));
-      compute.dispatchWorkgroups(p.workgroups, p.workgroups);
+      compute.dispatchWorkgroups(...p.workgroups);
       compute.end();
     });
     queue.submit([encoder.finish()]);
@@ -319,8 +328,10 @@ export class Simulator {
           entries: [{ binding: 0, resource: { buffer: this.fields.active } }],
         }));
       }
-      const cells = s.over === 'tiles' ? params.grid / 8 : params.grid;
-      return { name: s.name, pipeline: s.pipeline, groups, workgroups: Math.ceil(cells / 8) };
+      // 8x8 threads per workgroup, one per cell or per tile.
+      const per = s.over === 'tiles' ? 64 : 8;
+      const workgroups: [number, number] = [Math.ceil(this.width / per), Math.ceil(this.height / per)];
+      return { name: s.name, pipeline: s.pipeline, groups, workgroups };
     });
     return { passes, end: parity };
   }
@@ -342,31 +353,32 @@ export class Simulator {
     region: { x: number; y: number; radius: number } | { x0: number; y0: number; x1: number; y1: number },
     volume: number,
   ): void {
-    const n = params.grid;
-    const clampCell = (c: number) => Math.min(n - 1, Math.max(0, Math.floor(c)));
+    const { width, height } = this;
+    const clampX = (c: number) => Math.min(width - 1, Math.max(0, Math.floor(c)));
+    const clampY = (c: number) => Math.min(height - 1, Math.max(0, Math.floor(c)));
     const data = new ArrayBuffer(48);
     const ints = new Int32Array(data);
     let cells = 0;
     if ('radius' in region) {
-      const cx = clampCell(region.x);
-      const cy = clampCell(region.y);
+      const cx = clampX(region.x);
+      const cy = clampY(region.y);
       const r = Math.max(0, Math.floor(region.radius));
       // Count the cells inside the grid, so a pour at an edge still adds the full volume.
-      for (let j = Math.max(0, cy - r); j <= Math.min(n - 1, cy + r); j++) {
-        for (let i = Math.max(0, cx - r); i <= Math.min(n - 1, cx + r); i++) {
+      for (let j = Math.max(0, cy - r); j <= Math.min(height - 1, cy + r); j++) {
+        for (let i = Math.max(0, cx - r); i <= Math.min(width - 1, cx + r); i++) {
           if ((i - cx) ** 2 + (j - cy) ** 2 <= r * r) cells++;
         }
       }
       ints.set([cx, cy, r], 4);
     } else {
-      const [x0, x1] = [clampCell(region.x0), clampCell(region.x1)].sort((a, b) => a - b);
-      const [y0, y1] = [clampCell(region.y0), clampCell(region.y1)].sort((a, b) => a - b);
+      const [x0, x1] = [clampX(region.x0), clampX(region.x1)].sort((a, b) => a - b);
+      const [y0, y1] = [clampY(region.y0), clampY(region.y1)].sort((a, b) => a - b);
       cells = (x1 - x0 + 1) * (y1 - y0 + 1);
       ints.set([x0, y0, x1, y1]);
-      new Uint32Array(data, 40, 1)[0] = 1;
+      new Uint32Array(data, 44, 1)[0] = 1;
     }
     new Float32Array(data, 28, 1)[0] = volume / (cells * params.cellSize ** 2);
-    new Uint32Array(data, 32, 2).set([n, params.idleSteps]);
+    new Uint32Array(data, 32, 3).set([width, height, params.idleSteps]);
     this.device.queue.writeBuffer(this.pourUniforms, 0, data);
     const group = this.device.createBindGroup({
       layout: this.pourPipeline.getBindGroupLayout(0),
@@ -376,7 +388,7 @@ export class Simulator {
     const compute = encoder.beginComputePass();
     compute.setPipeline(this.pourPipeline);
     compute.setBindGroup(0, group);
-    compute.dispatchWorkgroups(n / 8, n / 8);
+    compute.dispatchWorkgroups(width / 8, height / 8);
     compute.end();
     this.device.queue.submit([encoder.finish()]);
   }

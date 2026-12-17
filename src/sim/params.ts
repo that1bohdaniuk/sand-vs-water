@@ -1,8 +1,13 @@
 /** All simulation constants live here. Lengths are metres, times are seconds unless named otherwise. */
 export const params = {
-  /** Cells per side of the square grid. */
-  grid: 256,
-  /** Width of one cell. 256 cells make a 12.8 m sandbox. */
+  /**
+   * Cells across the sandbox (x, east) and along it (y, south, away from the tap). Both are
+   * multiples of the 8-cell tile. 104 x 600 cells make the 5.2 x 30 m strip of the design.
+   * A simulator takes the size when it is created; changing it later needs a new simulator.
+   */
+  gridWidth: 104,
+  gridHeight: 600,
+  /** Width of one cell. */
   cellSize: 0.05,
   gravity: 9.81,
   /** Fixed time step in milliseconds, independent of the screen's refresh rate. */

@@ -19,7 +19,7 @@ fn accelerate(speed: f32, force: f32, a: u32, b: u32) -> f32 {
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= P.n || id.y >= P.n) { return; }
+  if (outsideGrid(id)) { return; }
   // Idle tile: keep every value (the other buffer of each pair must match).
   if (!tileActive(i32(id.x), i32(id.y))) {
     let c = index(i32(id.x), i32(id.y));
@@ -30,12 +30,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let y = i32(id.y);
   let i = index(x, y);
   var out = vec2f(0.0);
-  if (x < last()) {
+  if (x < lastX()) {
     let fx = (s(x + 1, y).x - s(x, y).x) / P.dx
       + (s(x, y + 1).y - s(x, y - 1).y + s(x + 1, y + 1).y - s(x + 1, y - 1).y) / (4.0 * P.dx);
     out.x = accelerate(vel[i].x, fx, i, index(x + 1, y));
   }
-  if (y < last()) {
+  if (y < lastY()) {
     let fy = (s(x, y + 1).z - s(x, y).z) / P.dx
       + (s(x + 1, y).y - s(x - 1, y).y + s(x + 1, y + 1).y - s(x - 1, y + 1).y) / (4.0 * P.dx);
     out.y = accelerate(vel[i].y, fy, i, index(x, y + 1));

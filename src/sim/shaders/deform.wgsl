@@ -5,13 +5,13 @@
 @group(0) @binding(4) var<storage, read_write> deformOut: array<vec4f>;
 
 fn u(x: i32, y: i32) -> f32 {
-  if (x < 0 || x >= last()) { return 0.0; }
-  return vel[index(x, clamp(y, 0, last()))].x;
+  if (x < 0 || x >= lastX()) { return 0.0; }
+  return vel[index(x, clamp(y, 0, lastY()))].x;
 }
 
 fn v(x: i32, y: i32) -> f32 {
-  if (y < 0 || y >= last()) { return 0.0; }
-  return vel[index(clamp(x, 0, last()), y)].y;
+  if (y < 0 || y >= lastY()) { return 0.0; }
+  return vel[index(clamp(x, 0, lastX()), y)].y;
 }
 
 // Speeds averaged to the cell centre.
@@ -20,7 +20,7 @@ fn vCentre(x: i32, y: i32) -> f32 { return 0.5 * (v(x, y) + v(x, y - 1)); }
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= P.n || id.y >= P.n) { return; }
+  if (outsideGrid(id)) { return; }
   // Idle tile: keep every value (the other buffer of each pair must match).
   if (!tileActive(i32(id.x), i32(id.y))) {
     let c = index(i32(id.x), i32(id.y));

@@ -6,7 +6,8 @@ struct View {
   tanHalf: f32,
   near: f32,
   far: f32,
-  n: u32,
+  width: u32,
+  height: u32,
   dx: f32,
   dryDepth: f32,
 }
@@ -27,8 +28,7 @@ struct Out {
 }
 
 fn cell(x: i32, y: i32) -> u32 {
-  let last = i32(view.n) - 1;
-  return u32(clamp(y, 0, last)) * view.n + u32(clamp(x, 0, last));
+  return u32(clamp(y, 0, i32(view.height) - 1)) * view.width + u32(clamp(x, 0, i32(view.width) - 1));
 }
 
 // Top of layer 0 (ground), 1 (sand) or 2 (pure water). Water inside sand sits within the sand.
@@ -41,8 +41,8 @@ fn surface(x: i32, y: i32, layer: u32) -> f32 {
 }
 
 fn vertex(index: u32, layer: u32) -> Out {
-  let x = i32(index % view.n);
-  let y = i32(index / view.n);
+  let x = i32(index % view.width);
+  let y = i32(index / view.width);
   let i = cell(x, y);
   var thickness = 1.0;
   if (layer == 1u) { thickness = sand[i]; }

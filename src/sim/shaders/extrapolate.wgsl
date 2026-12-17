@@ -8,14 +8,14 @@
 @group(0) @binding(5) var<storage, read_write> deformOut: array<vec4f>;
 
 fn hasSand(x: i32, y: i32) -> bool {
-  if (x < 0 || y < 0 || x > last() || y > last()) { return false; }
+  if (x < 0 || y < 0 || x > lastX() || y > lastY()) { return false; }
   return hs[index(x, y)] > P.dryDepth;
 }
 
 // A face carries sand if the cell on either side does. Wall faces never do.
 fn faceTracked(x: i32, y: i32, axis: u32) -> bool {
   let far = vec2i(x, y) + across(axis);
-  if (x < 0 || y < 0 || far.x > last() || far.y > last()) { return false; }
+  if (x < 0 || y < 0 || far.x > lastX() || far.y > lastY()) { return false; }
   return hasSand(x, y) || hasSand(far.x, far.y);
 }
 
@@ -36,7 +36,7 @@ fn extrapolateFace(x: i32, y: i32, axis: u32) -> f32 {
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= P.n || id.y >= P.n) { return; }
+  if (outsideGrid(id)) { return; }
   // Idle tile: keep every value (the other buffer of each pair must match).
   if (!tileActive(i32(id.x), i32(id.y))) {
     let c = index(i32(id.x), i32(id.y));

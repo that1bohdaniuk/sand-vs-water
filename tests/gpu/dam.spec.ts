@@ -5,7 +5,7 @@ test.beforeEach(({ page }) => setup(page));
 
 test('an inlet adds exactly its flow rate', async ({ page }) => {
   const r = await inPage<{ added: number; expected: number }>(page, `
-    const sim = makeSim({ inlet: { x0: 0, y0: 0, x1: n - 1, y1: 3, rate: 0.2 } });
+    const sim = makeSim({ inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 3, rate: 0.2 } });
     await run(sim, 120);
     return { added: (await sim.stats()).water, expected: 0.2 * 120 * params.stepMs / 1000 };
   `);
@@ -28,7 +28,7 @@ test('the dam fails sooner the weaker its sand-water exchange and friction (Figu
         await run(sim, 30);
         steps += 30;
         const [hw, hm] = [await sim.readField('hw'), await sim.readField('hwMixed')];
-        for (let i = damLine * n; i < hw.length; i++) if (hw[i] + hm[i] > 1e-3) { crossed = steps; break; }
+        for (let i = damLine * nx; i < hw.length; i++) if (hw[i] + hm[i] > 1e-3) { crossed = steps; break; }
       }
       await run(sim, 300);
       steps += 300;

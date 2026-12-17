@@ -1,9 +1,23 @@
 import type { Page } from '@playwright/test';
 
-/** Opens the game and puts small simulation helpers on `window`, next to the real GPU. */
-export async function setup(page: Page) {
+export type Grid = { width: number; height: number };
+
+/** The square grid the baseline was built and tuned on. Tests with fixed cell positions use it. */
+export const square: Grid = { width: 256, height: 256 };
+
+/** The game's sandbox: 5.2 x 30 m. */
+export const strip: Grid = { width: 104, height: 600 };
+
+export const gridName = ({ width, height }: Grid) => `${width}x${height}`;
+
+/**
+ * Opens the game and puts small simulation helpers on `window`, next to the real GPU. Simulators
+ * made with `makeSim` use `grid` (the game's own sandbox if omitted); `useGrid(w, h)` changes it,
+ * and `nx`, `ny` always hold the current width and height in cells.
+ */
+export async function setup(page: Page, grid?: Grid) {
   await page.goto('/');
-  await page.evaluate(async () => {
+  await page.evaluate(async (grid) => {
     const { initGPU } = await import('/src/gpu/device.ts');
     const { Simulator } = await import('/src/sim/simulator.ts');
     const paramsModule = await import('/src/sim/params.ts');
@@ -12,10 +26,16 @@ export async function setup(page: Page) {
     const common = (await import('/src/sim/shaders/common.wgsl?raw')).default;
     const plasticity = (await import('/src/sim/shaders/plasticity.wgsl?raw')).default;
     const device = await initGPU();
-    const n = paramsModule.params.grid;
+    const { params } = paramsModule;
+    const useGrid = (width: number, height: number) => {
+      Object.assign(params, { gridWidth: width, gridHeight: height });
+      Object.assign(window, { nx: width, ny: height });
+    };
+    useGrid(grid?.width ?? params.gridWidth, grid?.height ?? params.gridHeight);
+    const nx = () => params.gridWidth;
     Object.assign(window, {
-      n,
-      params: paramsModule.params,
+      useGrid,
+      params,
       maxDiffusion: paramsModule.maxDiffusion,
       makeSim(scene: object) {
         const sim = new Simulator(device);
@@ -31,7 +51,7 @@ export async function setup(page: Page) {
       /** Average position of a height field, in cells. */
       centre(h: Float32Array) {
         let x = 0, y = 0, total = 0;
-        h.forEach((d, i) => { x += d * (i % n); y += d * Math.floor(i / n); total += d; });
+        h.forEach((d, i) => { x += d * (i % nx()); y += d * Math.floor(i / nx()); total += d; });
         return { x: x / total, y: y / total };
       },
       piles,
@@ -42,7 +62,7 @@ export async function setup(page: Page) {
       async probe(fn: string, inputs: number[][]) {
         const code = common + plasticity + fn + `
           @group(0) @binding(1) var<storage, read_write> data: array<vec4f>;
-          @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) { _ = P.n; data[id.x] = probe(data[id.x]); }`;
+          @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) { _ = P.width; data[id.x] = probe(data[id.x]); }`;
         const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }) } });
         const uniforms = device.createBuffer({ size: 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         device.queue.writeBuffer(uniforms, 0, packUniforms(1 / 360));
@@ -67,7 +87,7 @@ export async function setup(page: Page) {
         return h.reduce((a, b) => a + b, 0) * paramsModule.params.cellSize ** 2;
       },
     });
-  });
+  }, grid);
 }
 
 /** Runs `body` as an async function in the page and returns its result. */

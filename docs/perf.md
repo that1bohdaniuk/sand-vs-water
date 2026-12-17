@@ -105,3 +105,29 @@ the ones above.
 | Dam high, breaking, idle tiles skipped | 1024 | 2.21 | 2.68 |
 
 Per pass while the high dam breaks (GPU ms per step, idle tiles skipped): extrapolate boundary 0.58, split water 0.53, sand velocity 0.36, evolve deformation 0.26, sand height 0.21, project deformation 0.19, water velocity 0.18, friction 0.14, diffuse water 0.11, water height 0.09, active tiles 0.04.
+
+## The 104 x 600 strip, 2026-12-17
+
+The grid is now the game's sandbox: 104 x 600 cells (5.2 x 30 m), 975 tiles instead of 1024. The
+dam inlet is scaled with the width (0.2 m³/s on 256 cells, 0.081 m³/s on 104), so the reservoir rises
+as fast as before and the high dam still breaks at about step 1200. Scenes are the same as above,
+laid out on the strip. **Result: 1.4–2.7 ms per step, as on the square grid, well inside the 8 ms
+budget.** On the strip much of the sandbox is still while a dam breaks, so skipping idle tiles now
+saves about a quarter of the time there.
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Figure 4 piles, all tiles | 975 | 2.32 | 2.63 |
+| Figure 4 piles, idle tiles skipped | 474 | 1.78 | 2.02 |
+| Slope, dry, all tiles | 975 | 2.49 | 2.71 |
+| Slope, dry, idle tiles skipped | 0 | 1.37 | 1.58 |
+| Slope under sand and flowing water, all tiles | 975 | 2.23 | 2.33 |
+| Slope under sand and flowing water, idle tiles skipped | 535 | 1.73 | 2.01 |
+| Dam low, washing out, all tiles | 975 | 2.39 | 2.67 |
+| Dam low, washing out, idle tiles skipped | 546 | 1.84 | 2.08 |
+| Dam medium, collapsing, all tiles | 975 | 2.53 | 2.64 |
+| Dam medium, collapsing, idle tiles skipped | 429 | 1.69 | 1.91 |
+| Dam high, breaking, all tiles | 975 | 2.55 | 2.68 |
+| Dam high, breaking, idle tiles skipped | 421 | 1.73 | 1.97 |
+
+Per pass while the high dam breaks (GPU ms per step, idle tiles skipped): split water 0.42, extrapolate boundary 0.33, sand velocity 0.28, evolve deformation 0.20, project deformation 0.18, sand height 0.16, friction 0.14, water velocity 0.10, water height 0.06, diffuse water 0.06, active tiles 0.04.

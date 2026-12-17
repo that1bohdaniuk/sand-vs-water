@@ -1,12 +1,13 @@
 import { params } from '../sim/params';
 
-/** A fixed camera south of the sandbox, looking north and down. */
+/** A fixed camera south of the sandbox, looking north and down, far enough back to see all of it. */
 const elevation = (55 * Math.PI) / 180;
-const side = params.grid * params.cellSize;
-const distance = side * 1.65;
+const width = params.gridWidth * params.cellSize;
+const length = params.gridHeight * params.cellSize;
+const distance = Math.max(width, length) * 1.65;
 
 export const camera = {
-  eye: [side / 2, distance * Math.sin(elevation), side / 2 + distance * Math.cos(elevation)],
+  eye: [width / 2, distance * Math.sin(elevation), length / 2 + distance * Math.cos(elevation)],
   sin: Math.sin(elevation),
   cos: Math.cos(elevation),
   /** Tangent of half the field of view. */
@@ -35,7 +36,7 @@ export function pick(sx: number, sy: number, heightAt: (x: number, y: number) =>
   const at = (t: number) => {
     const x = (camera.eye[0] + dir[0] * t) / params.cellSize;
     const y = (camera.eye[2] + dir[2] * t) / params.cellSize;
-    const inside = x >= 0 && y >= 0 && x <= params.grid && y <= params.grid;
+    const inside = x >= 0 && y >= 0 && x <= params.gridWidth && y <= params.gridHeight;
     return { x, y, under: inside && camera.eye[1] + dir[1] * t <= heightAt(x, y) };
   };
 

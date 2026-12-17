@@ -24,11 +24,18 @@ function cylinders(name: string, list: Pile[]): Scene {
 
 /** One pile in the middle of the sandbox (paper Figure 4, one panel). */
 export function piles(phi: number): Scene {
-  return cylinders(`pile ${phi}`, [{ x: params.grid / 2, y: params.grid / 2, phi }]);
+  return cylinders(`pile ${phi}`, [{ x: params.gridWidth / 2, y: params.gridHeight / 2, phi }]);
 }
 
-/** The eight piles of Figure 4: top row φ = 0, 0.03, 0.07, 0.25, bottom row 0.30 to 0.45. */
+/**
+ * The eight piles of Figure 4, two abreast down the middle of the strip, in the figure's reading
+ * order: φ = 0 and 0.03 first, 0.45 last.
+ */
 export const figure4: Scene = cylinders(
   'Figure 4 piles',
-  figure4Saturations.map((phi, k) => ({ x: 32 + 64 * (k % 4), y: 80 + 96 * Math.floor(k / 4), phi })),
+  figure4Saturations.map((phi, k) => ({
+    x: params.gridWidth * (0.25 + 0.5 * (k % 2)),
+    y: params.gridHeight / 2 + 64 * (Math.floor(k / 2) - 1.5),
+    phi,
+  })),
 );

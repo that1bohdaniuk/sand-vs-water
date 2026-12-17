@@ -15,7 +15,6 @@ export const damPresets: Record<DamPreset, Partial<Params>> = {
   high: { exchange: 1.5e5, friction: 1.0 },
 };
 
-const n = params.grid;
 const shelfEnd = 110;
 const shelfHeight = 1.2;
 const damCentre = 96;
@@ -52,7 +51,9 @@ export function dam(preset: DamPreset): Scene {
     sand: damSand,
     // The reservoir starts below the crest, against the dam's upstream face.
     water: (x, y) => (y < damCentre ? Math.max(0, startLevel - damSand(x, y)) : 0),
-    inlet: { x0: 0, y0: 0, x1: n - 1, y1: 3, rate: 0.2 },
+    // 0.2 m³/s was tuned on a 256-cell-wide grid. Scaled by the width, the reservoir rises equally
+    // fast on any grid, so the dam seeps and breaks on the same schedule.
+    inlet: { x0: 0, y0: 0, x1: params.gridWidth - 1, y1: 3, rate: 0.2 * (params.gridWidth / 256) },
     params: damPresets[preset],
   };
 }

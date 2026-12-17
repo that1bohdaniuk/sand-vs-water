@@ -21,18 +21,18 @@ fn crossing(a: u32, b: u32, speed: f32) -> Carried {
 }
 
 fn east(x: i32, y: i32) -> Carried {
-  if (x < 0 || x >= last() || !bothActive(vec2i(x, y), vec2i(x + 1, y))) { return Carried(0.0, vec4f(0.0)); }
+  if (x < 0 || x >= lastX() || !bothActive(vec2i(x, y), vec2i(x + 1, y))) { return Carried(0.0, vec4f(0.0)); }
   return crossing(index(x, y), index(x + 1, y), vel[index(x, y)].x);
 }
 
 fn south(x: i32, y: i32) -> Carried {
-  if (y < 0 || y >= last() || !bothActive(vec2i(x, y), vec2i(x, y + 1))) { return Carried(0.0, vec4f(0.0)); }
+  if (y < 0 || y >= lastY() || !bothActive(vec2i(x, y), vec2i(x, y + 1))) { return Carried(0.0, vec4f(0.0)); }
   return crossing(index(x, y), index(x, y + 1), vel[index(x, y)].y);
 }
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= P.n || id.y >= P.n) { return; }
+  if (outsideGrid(id)) { return; }
   // Idle tile: keep every value (the other buffer of each pair must match).
   if (!tileActive(i32(id.x), i32(id.y))) {
     let c = index(i32(id.x), i32(id.y));

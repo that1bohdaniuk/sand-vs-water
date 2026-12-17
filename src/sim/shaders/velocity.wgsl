@@ -28,13 +28,13 @@ fn top(i: u32) -> f32 { return bottom(i) + h[i]; }
 fn level(i: u32) -> f32 { return top(i) + aboveWeight() * above[i]; }
 
 fn uAt(x: i32, y: i32) -> f32 {
-  if (x < 0 || x >= last()) { return 0.0; }
-  return vel[index(x, clamp(y, 0, last()))].x;
+  if (x < 0 || x >= lastX()) { return 0.0; }
+  return vel[index(x, clamp(y, 0, lastY()))].x;
 }
 
 fn vAt(x: i32, y: i32) -> f32 {
-  if (y < 0 || y >= last()) { return 0.0; }
-  return vel[index(clamp(x, 0, last()), y)].y;
+  if (y < 0 || y >= lastY()) { return 0.0; }
+  return vel[index(clamp(x, 0, lastX()), y)].y;
 }
 
 // Positions are in cells. u[x, y] lives at (x + 1, y + 0.5), v[x, y] at (x + 0.5, y + 1).
@@ -66,7 +66,7 @@ fn faceSpeed(advected: f32, a: u32, b: u32) -> f32 {
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= P.n || id.y >= P.n) { return; }
+  if (outsideGrid(id)) { return; }
   // Idle tile: keep every value (the other buffer of each pair must match).
   if (!tileActive(i32(id.x), i32(id.y))) {
     let c = index(i32(id.x), i32(id.y));
@@ -79,12 +79,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let cellsPerStep = P.dt / P.dx;
 
   var out = vec2f(0.0);
-  if (x < last()) {
+  if (x < lastX()) {
     let at = vec2f(f32(x) + 1.0, f32(y) + 0.5);
     let back = at - cellsPerStep * vec2f(vel[i].x, sampleV(at));
     out.x = faceSpeed(sampleU(back), i, index(x + 1, y));
   }
-  if (y < last()) {
+  if (y < lastY()) {
     let at = vec2f(f32(x) + 0.5, f32(y) + 1.0);
     let back = at - cellsPerStep * vec2f(sampleU(at), vel[i].y);
     out.y = faceSpeed(sampleV(back), i, index(x, y + 1));

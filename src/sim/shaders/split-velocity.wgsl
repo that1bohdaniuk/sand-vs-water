@@ -33,7 +33,7 @@ fn exchange(a: u32, b: u32, axis: u32) -> vec2f {
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= P.n || id.y >= P.n) { return; }
+  if (outsideGrid(id)) { return; }
   // Idle tile: keep every value (the other buffer of each pair must match).
   if (!tileActive(i32(id.x), i32(id.y))) {
     let c = index(i32(id.x), i32(id.y));
@@ -45,8 +45,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = index(x, y);
   var east = vec2f(0.0);
   var south = vec2f(0.0);
-  if (x < last()) { east = exchange(i, index(x + 1, y), 0u); }
-  if (y < last()) { south = exchange(i, index(x, y + 1), 1u); }
+  if (x < lastX()) { east = exchange(i, index(x + 1, y), 0u); }
+  if (y < lastY()) { south = exchange(i, index(x, y + 1), 1u); }
   velWOut[i] = vec2f(east.x, south.x);
   velMOut[i] = vec2f(east.y, south.y);
 }
