@@ -110,3 +110,17 @@ test('a 100x pour into one cell stays finite and keeps its volume', async ({ pag
   expect(r.maxSpeed).toBeLessThanOrEqual(r.limit + 1e-6);
   expect(Math.abs(r.water - r.poured) / r.poured).toBeLessThan(1e-3);
 });
+
+test('deep water stays still instead of ringing at the speed limit', async ({ page }) => {
+  // Explicit gravity waves are only stable while sqrt(g h) dt / dx stays below 1/sqrt(2).
+  const speeds = await inPage<number[]>(page, `
+    const out = [];
+    for (const depth of [1, 2.5, 3.5]) {
+      const sim = makeSim({ water: (x, y) => depth + 0.001 * Math.exp(-((x - 128) ** 2 + (y - 128) ** 2) / 50) });
+      await run(sim, 600);
+      out.push((await sim.stats()).maxSpeed);
+    }
+    return out;
+  `);
+  for (const speed of speeds) expect(speed).toBeLessThan(1e-2);
+});

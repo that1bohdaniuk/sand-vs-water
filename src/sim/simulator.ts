@@ -194,7 +194,8 @@ export class Simulator {
     return this.fields.pairs[name][this.parities[this.phase][name]];
   }
 
-  load(scene: Scene): void {
+  /** Loads a scene. With `applyParams` false, the scene's own parameters are not applied. */
+  load(scene: Scene, { applyParams = true } = {}): void {
     const n = params.grid;
     const grid = (f?: (x: number, y: number) => number) => {
       const values = new Float32Array(n * n);
@@ -202,7 +203,7 @@ export class Simulator {
       return values;
     };
     this.phase = 0;
-    Object.assign(params, scene.params);
+    if (applyParams) Object.assign(params, scene.params);
     this.inlet = scene.inlet;
     const { queue } = this.device;
     queue.writeBuffer(this.fields.H, 0, grid(scene.terrain));

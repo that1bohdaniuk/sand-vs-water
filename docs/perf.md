@@ -79,3 +79,29 @@ water velocity 0.10, friction 0.09, diffuse water 0.07, water height 0.06, activ
 
 The cost barely depends on what happens in the sandbox: a step costs about the same whether the dam
 stands or breaks, because every pass covers the whole grid and the fixed per-pass cost dominates.
+
+## After the branch review: 3 water substeps, 2026-12-17
+
+The review found that the explicit water step rings at the speed limit once water is deeper than
+about 1.8 m (sqrt(g h) dt / dx must stay below 1/sqrt(2)). Three water substeps per step instead of
+two raise that limit to about 4.1 m. Sand substeps are nested in water substeps, so every step now
+runs 50% more passes. The high dam preset now breaks at about step 1200, so it is measured there.
+**Result: 1.4–2.9 ms per step, still well inside the 8 ms budget.** These numbers replace
+the ones above.
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Figure 4 piles, all tiles | 1024 | 2.80 | 2.92 |
+| Figure 4 piles, idle tiles skipped | 854 | 2.13 | 2.53 |
+| Slope, dry, all tiles | 1024 | 2.51 | 2.75 |
+| Slope, dry, idle tiles skipped | 0 | 1.39 | 1.65 |
+| Slope under sand and flowing water, all tiles | 1024 | 2.27 | 2.42 |
+| Slope under sand and flowing water, idle tiles skipped | 692 | 1.86 | 2.19 |
+| Dam low, washing out, all tiles | 1024 | 2.42 | 2.59 |
+| Dam low, washing out, idle tiles skipped | 1024 | 2.31 | 2.60 |
+| Dam medium, collapsing, all tiles | 1024 | 2.44 | 2.61 |
+| Dam medium, collapsing, idle tiles skipped | 1024 | 2.07 | 2.51 |
+| Dam high, breaking, all tiles | 1024 | 2.49 | 2.71 |
+| Dam high, breaking, idle tiles skipped | 1024 | 2.21 | 2.68 |
+
+Per pass while the high dam breaks (GPU ms per step, idle tiles skipped): extrapolate boundary 0.58, split water 0.53, sand velocity 0.36, evolve deformation 0.26, sand height 0.21, project deformation 0.19, water velocity 0.18, friction 0.14, diffuse water 0.11, water height 0.09, active tiles 0.04.

@@ -20,8 +20,16 @@ const sliders: { key: NumberKey; label: string; min: number; max: number; step: 
 ];
 
 /** Builds the panel: brush choice, a reset button and live sliders for the physics constants. */
-/** `onLoad` loads a scene by name; `onChange` runs after any parameter changes. */
-export function createPanel(element: HTMLElement, sceneNames: string[], onLoad: (scene: string) => void, onChange: () => void) {
+type Handlers = {
+  /** Another scene was chosen. */
+  onScene: (scene: string) => void;
+  /** The reset button was pressed. */
+  onReset: () => void;
+  /** A parameter changed. */
+  onChange: () => void;
+};
+
+export function createPanel(element: HTMLElement, sceneNames: string[], { onScene, onReset, onChange }: Handlers) {
   const refreshers: (() => void)[] = [];
   const state = {
     brush: 'water' as Brush,
@@ -41,10 +49,10 @@ export function createPanel(element: HTMLElement, sceneNames: string[], onLoad: 
   const sceneRow = document.createElement('label');
   const choose = Object.assign(document.createElement('select'), { name: 'scene' });
   choose.append(...sceneNames.map((name) => new Option(name, name)));
-  choose.addEventListener('change', () => onLoad(choose.value));
+  choose.addEventListener('change', () => onScene(choose.value));
   sceneRow.append('Scene ', choose);
   const reset = Object.assign(document.createElement('button'), { textContent: 'Reset sandbox' });
-  reset.addEventListener('click', () => onLoad(choose.value));
+  reset.addEventListener('click', onReset);
   element.append(brushes, sceneRow, reset);
 
   for (const { key, label, min, max, step, log } of sliders) {

@@ -37,7 +37,7 @@ try {
       },
     };
     // Steps to run before measuring: the dams are measured while they break.
-    const warmup = { 'Dam low, washing out': 120, 'Dam medium, collapsing': 420, 'Dam high, breaking': 1980 };
+    const warmup = { 'Dam low, washing out': 120, 'Dam medium, collapsing': 420, 'Dam high, breaking': 1200 };
     scenes['Dam low, washing out'] = dam('low');
     scenes['Dam medium, collapsing'] = dam('medium');
     scenes['Dam high, breaking'] = dam('high');

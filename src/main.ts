@@ -1,7 +1,7 @@
 import { createOverlay } from './debug/overlay';
 import { createPanel } from './debug/panel';
 import { PassTimer } from './debug/timing';
-import { initGPU } from './gpu/device';
+import { initGPU, showError } from './gpu/device';
 import { stepsFor } from './loop';
 import { pick } from './render/camera';
 import { createRenderer } from './render/renderer';
@@ -21,13 +21,18 @@ async function main() {
   simulator.load(scene);
   const render = createRenderer(device, canvas, simulator);
   const pouringAt = trackPointer(canvas, () => scene);
-  const panel = createPanel(document.getElementById('panel')!, scenes.map((s) => s.name), (name) => {
-    scene = scenes.find((s) => s.name === name) ?? scene;
-    // Every scene starts from the default parameters plus its own.
-    Object.assign(params, defaults);
-    simulator.load(scene);
-    panel.refresh();
-  }, () => simulator.wake());
+  const panel = createPanel(document.getElementById('panel')!, scenes.map((s) => s.name), {
+    // A new scene starts from the default parameters plus its own.
+    onScene: (name) => {
+      scene = scenes.find((s) => s.name === name) ?? scene;
+      Object.assign(params, defaults);
+      simulator.load(scene);
+      panel.refresh();
+    },
+    // Reset starts the scene over but keeps the sliders as they are.
+    onReset: () => simulator.load(scene, { applyParams: false }),
+    onChange: () => simulator.wake(),
+  });
   const timer = new PassTimer(device);
   const overlay = createOverlay(document.getElementById('overlay')!);
 
@@ -79,5 +84,8 @@ function trackPointer(canvas: HTMLCanvasElement, scene: () => Scene) {
   return () => at;
 }
 
-// initGPU already puts a message on screen; this keeps the reason in the console too.
-main().catch((error) => console.error(error));
+// Any failure while starting shows on screen, not just in the console.
+main().catch((error) => {
+  console.error(error);
+  if (document.getElementById('error')!.hidden) showError(`The game could not start: ${error instanceof Error ? error.message : error}`);
+});

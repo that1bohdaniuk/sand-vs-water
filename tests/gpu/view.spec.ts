@@ -47,3 +47,13 @@ test('the sand brush pours sand you can see', async ({ page }) => {
   await page.mouse.up();
   expect((await canvas.screenshot()).equals(before)).toBe(false);
 });
+
+test('Reset keeps slider changes, switching scenes restores defaults', async ({ page }) => {
+  await page.goto('/');
+  const friction = () => page.evaluate(async () => (await import('/src/sim/params.ts')).params.friction);
+  await page.locator('#panel input[name="friction"]').fill('0.3');
+  await page.getByRole('button', { name: 'Reset sandbox' }).click();
+  expect(await friction()).toBe(0.3);
+  await page.locator('#panel select[name="scene"]').selectOption('Figure 4 piles');
+  expect(await friction()).toBe(0.6);
+});

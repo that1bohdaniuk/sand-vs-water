@@ -11,7 +11,8 @@ export type DamPreset = 'low' | 'medium' | 'high';
 export const damPresets: Record<DamPreset, Partial<Params>> = {
   low: { exchange: 1e3, friction: 0.3 },
   medium: { exchange: 3e4, friction: 0.6 },
-  high: { exchange: 1e6, friction: 1.0 },
+  // High breaks by seepage before a watertight dam would overflow (the dam test checks this).
+  high: { exchange: 1.5e5, friction: 1.0 },
 };
 
 const n = params.grid;
@@ -54,4 +55,10 @@ export function dam(preset: DamPreset): Scene {
     inlet: { x0: 0, y0: 0, x1: n - 1, y1: 3, rate: 0.2 },
     params: damPresets[preset],
   };
+}
+
+/** The same dam made of ground instead of sand: it never leaks, so water only gets past by overflowing. */
+export function rigidDam(): Scene {
+  const scene = dam('high');
+  return { ...scene, name: 'Dam: watertight', terrain: (x, y) => ground(x, y) + damSand(x, y), sand: undefined };
 }

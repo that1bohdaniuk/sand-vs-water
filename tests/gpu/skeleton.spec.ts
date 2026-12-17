@@ -35,6 +35,15 @@ test('with no usable GPU adapter the page explains what is needed', async ({ pag
   await expect(page.locator('#error')).toContainText('This game needs WebGPU');
 });
 
+test('a GPU that refuses to start shows a readable message', async ({ page }) => {
+  await page.addInitScript(() => {
+    GPUAdapter.prototype.requestDevice = async () => { throw new Error('device refused'); };
+  });
+  await page.goto('/');
+  await expect(page.locator('#error')).toBeVisible();
+  await expect(page.locator('#error')).toContainText('device refused');
+});
+
 test('a lost GPU device shows a readable message', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(async () => {

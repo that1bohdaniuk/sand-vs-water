@@ -7,8 +7,12 @@ export const params = {
   gravity: 9.81,
   /** Fixed time step in milliseconds, independent of the screen's refresh rate. */
   stepMs: 1000 / 60,
-  /** Water updates per step. More allows faster flow. */
-  waterSubsteps: 2,
+  /**
+   * Water updates per step. Explicit gravity waves are stable only while sqrt(g·h)·Δt/Δx stays
+   * below 1/√2, so this caps the water depth: about 1.8 m with 2 substeps, 4.1 m with 3.
+   * More substeps also allow faster flow (see maxSpeed).
+   */
+  waterSubsteps: 3,
   /** T: sand updates per water update (paper §4.3, Algorithm 1). */
   sandSubsteps: 3,
   /** Most steps run in one frame, so a hitch can't snowball. */
@@ -62,6 +66,11 @@ export type Params = typeof params;
 
 /** The starting values, for scenes to reset to before applying their own. */
 export const defaults: Readonly<Params> = { ...params };
+
+/** Deepest water the explicit water step handles without ringing, in metres. */
+export function maxStableDepth(): number {
+  return (params.cellSize / substepSeconds()) ** 2 / (2 * params.gravity);
+}
 
 /** Time per substep in seconds. */
 export function substepSeconds(): number {

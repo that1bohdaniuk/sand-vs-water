@@ -17,10 +17,10 @@ type Run = { crossed: number | null; steps: number; hasNaN: boolean; water: numb
 test('the dam fails sooner the weaker its sand-water exchange and friction (Figure 8)', async ({ page }) => {
   test.setTimeout(600_000);
   const runs = await inPage<Record<string, Run>>(page, `
-    const { dam, damLine } = await import('/src/scenes/dam.ts');
+    const { dam, damLine, rigidDam } = await import('/src/scenes/dam.ts');
     const out = {};
-    for (const preset of ['low', 'medium', 'high']) {
-      const scene = dam(preset);
+    for (const preset of ['low', 'medium', 'high', 'rigid']) {
+      const scene = preset === 'rigid' ? rigidDam() : dam(preset);
       const sim = makeSim(scene);
       const start = await sim.stats();
       let crossed = null, steps = 0;
@@ -35,11 +35,12 @@ test('the dam fails sooner the weaker its sand-water exchange and friction (Figu
       const end = await sim.stats();
       const inflow = scene.inlet.rate * steps * params.stepMs / 1000;
       out[preset] = { crossed, steps, hasNaN: end.hasNaN, water: [start.water + inflow, end.water], sand: [start.sand, end.sand] };
+      if (preset === 'rigid') out[preset].sand = [1, 1];
     }
     return out;
   `);
   console.log('dam', JSON.stringify(runs));
-  const { low, medium, high } = runs;
+  const { low, medium, high, rigid } = runs;
   for (const r of [low, medium, high]) {
     expect(r.hasNaN).toBe(false);
     expect(Math.abs(r.water[1] - r.water[0]) / r.water[0]).toBeLessThan(1e-3);
@@ -48,4 +49,8 @@ test('the dam fails sooner the weaker its sand-water exchange and friction (Figu
   expect(high.crossed).not.toBeNull();
   expect(low.crossed!).toBeLessThan(medium.crossed!);
   expect(medium.crossed!).toBeLessThan(high.crossed!);
+  // Figure 8: even the strongest dam breaks by seepage erosion, before the reservoir would
+  // overflow a watertight dam of the same shape.
+  expect(rigid.crossed).not.toBeNull();
+  expect(high.crossed!).toBeLessThan(rigid.crossed!);
 });
