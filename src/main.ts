@@ -3,6 +3,7 @@ import { createPanel } from './debug/panel';
 import { PassTimer } from './debug/timing';
 import { initGPU, showError } from './gpu/device';
 import { Hand } from './game/hand';
+import { PanCamera } from './game/pan';
 import { stepsFor } from './loop';
 import { follow, pointOnPlane } from './render/camera';
 import { createRenderer } from './render/renderer';
@@ -36,11 +37,13 @@ async function main() {
     return (scene.terrain?.(cx, cy) ?? 0) + (scene.sand?.(cx, cy) ?? 0);
   };
   let target = { ...hand.pos };
+  const view = new PanCamera(3);
   /** A new or reset sandbox starts with the hand still, at the top. */
   const restart = () => {
     hand.pos = { ...start };
     hand.vel = { x: 0, y: 0 };
     target = { ...start };
+    view.y = 3;
   };
   const panel = createPanel(document.getElementById('panel')!, scenes.map((s) => s.name), {
     // A new scene starts from the default parameters plus its own.
@@ -74,11 +77,12 @@ async function main() {
     pending = steps === params.maxStepsPerFrame ? 0 : pending - steps * params.stepMs;
     // Alternate frames time the whole step (accurate) and each pass (for the breakdown).
     const wholeStep = frames++ % 2 === 0;
-    // The hand chases the point under the mouse. The camera follows the hand, so a mouse held
-    // ahead of the hand keeps it going; one held over the hand stops it.
+    // The hand chases the point under the mouse. The camera holds still until the mouse is at the
+    // top or bottom edge of the view, and then scrolls, taking the point under the mouse along.
     const aim = pointer.at && pointOnPlane(pointer.at[0], pointer.at[1], surfaceAt(hand.pos.x, hand.pos.y));
     if (aim) target = aim;
     for (let i = 0; i < steps; i++) {
+      view.update(pointer.at?.[1] ?? null, params.stepMs / 1000);
       hand.update(target, params.stepMs / 1000);
       // While the button is held, the debug brush pours under the hand.
       const [x, y] = [hand.pos.x / params.cellSize, hand.pos.y / params.cellSize];
@@ -86,9 +90,7 @@ async function main() {
       if (pointer.held && y >= 0 && panel.brush === 'water') simulator.addWater(x, y, params.pourRadius, params.pourPerStep);
       simulator.step(wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes });
     }
-    // The camera stops short of the ends, so the view stays mostly on the strip.
-    const length = params.gridHeight * params.cellSize;
-    follow(width / 2, Math.min(length - 1.5, Math.max(1.5, hand.pos.y)), surfaceAt(hand.pos.x, hand.pos.y));
+    follow(width / 2, view.y, surfaceAt(width / 2, view.y));
 
     render([hand], timer.writes('render'));
 

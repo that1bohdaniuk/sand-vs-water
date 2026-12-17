@@ -105,6 +105,15 @@ export const gameplay = {
   tapZone: 1,
   /** Radius of the area a hand's tool works on, in cells. */
   toolRadius: 6,
+  /**
+   * Share of the view's height, at the top and at the bottom, where the pointer scrolls the camera.
+   * In the middle rectangle between the two bands the camera stays still.
+   */
+  cameraPanZone: 0.15,
+  /** Scrolling speed with the pointer at the very edge, m/s: as fast as a hand runs. */
+  cameraPanSpeed: 4.5,
+  /** The camera's centre stays this far from both ends of the strip, metres. */
+  cameraEndMargin: 1.5,
 };
 
 export type Gameplay = typeof gameplay;

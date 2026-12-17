@@ -33,6 +33,8 @@ const gameplaySliders: Slider<typeof gameplay>[] = [
   { key: 'handAcceleration', label: 'Hand acceleration m/s²', min: 2, max: 40, step: 0.5 },
   { key: 'tapZone', label: 'Tap zone beyond top m', min: 0, max: 3, step: 0.1 },
   { key: 'toolRadius', label: 'Tool radius cells', min: 2, max: 16, step: 1 },
+  { key: 'cameraPanZone', label: 'Camera scroll band (share)', min: 0.05, max: 0.4, step: 0.01 },
+  { key: 'cameraPanSpeed', label: 'Camera scroll speed m/s', min: 1, max: 12, step: 0.1 },
 ];
 
 /** Builds the panel: brush choice, a reset button and live sliders for the physics constants. */
