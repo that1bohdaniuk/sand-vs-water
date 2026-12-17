@@ -38,23 +38,26 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, fie
       { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
       { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
       { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+      { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+      { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
     ],
   });
   const module = device.createShaderModule({ code });
-  const pipeline = (name: 'ground' | 'water', blend?: GPUBlendState) => device.createRenderPipeline({
+  const pipeline = (name: 'ground' | 'sand' | 'water', blend?: GPUBlendState) => device.createRenderPipeline({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: { module, entryPoint: `${name}Vertex` },
     fragment: { module, entryPoint: `${name}Fragment`, targets: [{ format, blend }] },
     depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
   });
   const groundPipeline = pipeline('ground');
+  const sandPipeline = pipeline('sand');
   const waterPipeline = pipeline('water', {
     color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
   });
   const group = device.createBindGroup({
     layout,
-    entries: [uniforms, fields.H, fields.hw[0]].map((buffer, binding) => ({ binding, resource: { buffer } })),
+    entries: [uniforms, fields.height.H, fields.height.hs, fields.height.hwMixed, fields.height.hw].map((buffer, binding) => ({ binding, resource: { buffer } })),
   });
 
   return (timestampWrites?: GPURenderPassTimestampWrites) => {
@@ -71,7 +74,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, fie
     });
     pass.setBindGroup(0, group);
     pass.setIndexBuffer(indexBuffer, 'uint32');
-    for (const p of [groundPipeline, waterPipeline]) {
+    for (const p of [groundPipeline, sandPipeline, waterPipeline]) {
       pass.setPipeline(p);
       pass.drawIndexed(indices.length);
     }

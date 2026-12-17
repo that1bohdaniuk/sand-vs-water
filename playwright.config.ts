@@ -10,7 +10,8 @@ export default defineConfig({
     launchOptions: { args: ['--enable-unsafe-webgpu'] },
   },
   webServer: {
-    command: 'npm run dev -- --port 5199 --strictPort',
+    // --bypass-lock: tests run beside your own `npm run dev`.
+    command: 'npm run dev -- --port 5199 --strictPort --bypass-lock',
     url: 'http://localhost:5199',
     reuseExistingServer: false,
   },

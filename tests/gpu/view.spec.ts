@@ -26,3 +26,24 @@ test('holding the mouse on the sandbox pours water you can see', async ({ page }
   await page.mouse.up();
   expect((await canvas.screenshot()).equals(before)).toBe(false);
 });
+
+test('the parameter panel changes physics constants live', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#panel input[name="friction"]').fill('0.3');
+  const friction = await page.evaluate(async () => (await import('/src/sim/params.ts')).params.friction);
+  expect(friction).toBe(0.3);
+});
+
+test('the sand brush pours sand you can see', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#overlay')).toContainText('fps');
+  await page.getByLabel('Sand', { exact: true }).check();
+  const canvas = page.locator('#view');
+  const before = await canvas.screenshot();
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.6);
+  await page.mouse.down();
+  await page.waitForTimeout(1000);
+  await page.mouse.up();
+  expect((await canvas.screenshot()).equals(before)).toBe(false);
+});

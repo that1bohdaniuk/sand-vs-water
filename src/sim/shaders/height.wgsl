@@ -1,19 +1,18 @@
-// Integrate water height (paper §4.1.2, Eq. 7), conservative upwind scheme.
+// Integrate a height field (paper §4.1.2 Eq. 7, and §4.2.1 for sand), conservative upwind scheme.
 @group(0) @binding(1) var<storage, read> h: array<f32>;
-@group(0) @binding(2) var<storage, read> u: array<f32>;
-@group(0) @binding(3) var<storage, read> v: array<f32>;
-@group(0) @binding(4) var<storage, read_write> hOut: array<f32>;
+@group(0) @binding(2) var<storage, read> vel: array<vec2f>;
+@group(0) @binding(3) var<storage, read_write> hOut: array<f32>;
 
-// Water crossing the east face of (x, y), carried at the depth of the cell it comes from.
+// What crosses the east face of (x, y), carried at the depth of the cell it comes from.
 fn fluxEast(x: i32, y: i32) -> f32 {
-  if (x < 0 || x >= i32(P.n) - 1) { return 0.0; }
-  let speed = u[index(x, y)];
+  if (x < 0 || x >= last()) { return 0.0; }
+  let speed = vel[index(x, y)].x;
   return max(speed, 0.0) * h[index(x, y)] + min(speed, 0.0) * h[index(x + 1, y)];
 }
 
 fn fluxSouth(x: i32, y: i32) -> f32 {
-  if (y < 0 || y >= i32(P.n) - 1) { return 0.0; }
-  let speed = v[index(x, y)];
+  if (y < 0 || y >= last()) { return 0.0; }
+  let speed = vel[index(x, y)].y;
   return max(speed, 0.0) * h[index(x, y)] + min(speed, 0.0) * h[index(x, y + 1)];
 }
 

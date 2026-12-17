@@ -1,19 +1,40 @@
-// Integrate water velocity (paper §4.1.3): semi-Lagrangian advection, then the pressure gradient.
+// Integrate a layer's velocity: semi-Lagrangian advection, then the pressure gradient.
+// Pure water and water inside sand follow paper §4.1.3 (Eq. 3, 4), sand follows §4.2.3 (Eq. 6).
+
+// 0 pure water, 1 water inside sand, 2 sand.
+override layer: u32;
+
 @group(0) @binding(1) var<storage, read> ground: array<f32>;
-@group(0) @binding(2) var<storage, read> h: array<f32>;
-@group(0) @binding(3) var<storage, read> u: array<f32>;
-@group(0) @binding(4) var<storage, read> v: array<f32>;
-@group(0) @binding(5) var<storage, read_write> uOut: array<f32>;
-@group(0) @binding(6) var<storage, read_write> vOut: array<f32>;
+// What the layer rests on above the ground: water inside sand under pure water, else zero.
+@group(0) @binding(2) var<storage, read> below: array<f32>;
+@group(0) @binding(3) var<storage, read> h: array<f32>;
+// Pure water pressing on the layer from above: zero for pure water itself.
+@group(0) @binding(4) var<storage, read> above: array<f32>;
+@group(0) @binding(5) var<storage, read> vel: array<vec2f>;
+@group(0) @binding(6) var<storage, read_write> velOut: array<vec2f>;
+
+// Pure water weighs on sand by the ratio of densities (Eq. 6).
+fn aboveWeight() -> f32 {
+  switch layer {
+    case 0u: { return 0.0; }
+    case 1u: { return 1.0; }
+    default: { return P.waterDensity / P.sandDensity; }
+  }
+}
+
+fn bottom(i: u32) -> f32 { return ground[i] + below[i]; }
+fn top(i: u32) -> f32 { return bottom(i) + h[i]; }
+// The height whose slope drives the layer: H + hw + hwMixed for water, H + hs + ρw/ρs·hw for sand.
+fn level(i: u32) -> f32 { return top(i) + aboveWeight() * above[i]; }
 
 fn uAt(x: i32, y: i32) -> f32 {
-  if (x < 0 || x >= i32(P.n) - 1) { return 0.0; }
-  return u[index(x, clamp(y, 0, i32(P.n) - 1))];
+  if (x < 0 || x >= last()) { return 0.0; }
+  return vel[index(x, clamp(y, 0, last()))].x;
 }
 
 fn vAt(x: i32, y: i32) -> f32 {
-  if (y < 0 || y >= i32(P.n) - 1) { return 0.0; }
-  return v[index(clamp(x, 0, i32(P.n) - 1), y)];
+  if (y < 0 || y >= last()) { return 0.0; }
+  return vel[index(clamp(x, 0, last()), y)].y;
 }
 
 // Positions are in cells. u[x, y] lives at (x + 1, y + 0.5), v[x, y] at (x + 0.5, y + 1).
@@ -35,13 +56,11 @@ fn sampleV(p: vec2f) -> f32 {
 fn faceSpeed(advected: f32, a: u32, b: u32) -> f32 {
   let wetA = h[a] > P.dryDepth;
   let wetB = h[b] > P.dryDepth;
-  let levelA = ground[a] + h[a];
-  let levelB = ground[b] + h[b];
-  // Nothing moves between two dry cells, or against dry ground higher than the water.
+  // Nothing moves where the layer is absent on both sides, or against higher ground on the empty side.
   if (!wetA && !wetB) { return 0.0; }
-  if (!wetB && levelA <= ground[b]) { return 0.0; }
-  if (!wetA && levelB <= ground[a]) { return 0.0; }
-  let speed = advected - P.dt * P.gravity * (levelB - levelA) / P.dx;
+  if (!wetB && top(a) <= bottom(b)) { return 0.0; }
+  if (!wetA && top(b) <= bottom(a)) { return 0.0; }
+  let speed = advected - P.dt * P.gravity * (level(b) - level(a)) / P.dx;
   return clamp(speed, -P.maxSpeed, P.maxSpeed);
 }
 
@@ -53,19 +72,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = index(x, y);
   let cellsPerStep = P.dt / P.dx;
 
-  var east = 0.0;
-  if (x < i32(P.n) - 1) {
+  var out = vec2f(0.0);
+  if (x < last()) {
     let at = vec2f(f32(x) + 1.0, f32(y) + 0.5);
-    let back = at - cellsPerStep * vec2f(u[i], sampleV(at));
-    east = faceSpeed(sampleU(back), i, index(x + 1, y));
+    let back = at - cellsPerStep * vec2f(vel[i].x, sampleV(at));
+    out.x = faceSpeed(sampleU(back), i, index(x + 1, y));
   }
-  uOut[i] = east;
-
-  var south = 0.0;
-  if (y < i32(P.n) - 1) {
+  if (y < last()) {
     let at = vec2f(f32(x) + 0.5, f32(y) + 1.0);
-    let back = at - cellsPerStep * vec2f(sampleU(at), v[i]);
-    south = faceSpeed(sampleV(back), i, index(x, y + 1));
+    let back = at - cellsPerStep * vec2f(sampleU(at), vel[i].y);
+    out.y = faceSpeed(sampleV(back), i, index(x, y + 1));
   }
-  vOut[i] = south;
+  velOut[i] = out;
 }

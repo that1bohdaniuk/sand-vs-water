@@ -1,39 +1,7 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
+import { inPage, setup } from './helpers';
 
-// The helpers below live in the browser page, next to the real GPU.
-test.beforeEach(async ({ page }) => {
-  await page.goto('/');
-  await page.evaluate(async () => {
-    const { initGPU } = await import('/src/gpu/device.ts');
-    const { Simulator } = await import('/src/sim/simulator.ts');
-    const { params } = await import('/src/sim/params.ts');
-    const device = await initGPU();
-    const n = params.grid;
-    Object.assign(window, {
-      n,
-      params,
-      makeSim(scene: object) {
-        const sim = new Simulator(device);
-        sim.load({ name: 'test', ...scene });
-        return sim;
-      },
-      async run(sim: { step(): void }, steps: number) {
-        for (let i = 0; i < steps; i++) {
-          sim.step();
-          if (i % 100 === 99) await device.queue.onSubmittedWorkDone();
-        }
-      },
-      /** Average position of the water, in cells. */
-      centre(h: Float32Array) {
-        let x = 0, y = 0, total = 0;
-        h.forEach((d, i) => { x += d * (i % n); y += d * Math.floor(i / n); total += d; });
-        return { x: x / total, y: y / total };
-      },
-    });
-  });
-});
-
-const inPage = <T>(page: Page, body: string) => page.evaluate(`(async () => { ${body} })()`) as Promise<T>;
+test.beforeEach(({ page }) => setup(page));
 
 test('addWater adds exactly the requested volume, also when it overlaps a corner', async ({ page }) => {
   const volumes = await inPage<number[]>(page, `

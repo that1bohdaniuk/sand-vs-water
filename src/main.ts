@@ -1,4 +1,5 @@
 import { createOverlay } from './debug/overlay';
+import { createPanel } from './debug/panel';
 import { PassTimer } from './debug/timing';
 import { initGPU } from './gpu/device';
 import { stepsFor } from './loop';
@@ -15,6 +16,7 @@ async function main() {
   simulator.load(slope);
   const render = createRenderer(device, canvas, simulator.fields);
   const pouringAt = trackPointer(canvas);
+  const panel = createPanel(document.getElementById('panel')!, () => simulator.load(slope));
   const timer = new PassTimer(device, ['simulation', 'render'] as const);
   const overlay = createOverlay(document.getElementById('overlay')!);
 
@@ -28,7 +30,8 @@ async function main() {
     pending = steps === params.maxStepsPerFrame ? 0 : pending - steps * params.stepMs;
     for (let i = 0; i < steps; i++) {
       const at = pouringAt();
-      if (at) simulator.addWater(at[0], at[1], params.pourRadius, params.pourPerStep);
+      if (at && panel.brush === 'sand') simulator.addSand(at[0], at[1], params.pourRadius, params.pourPerStep);
+      if (at && panel.brush === 'water') simulator.addWater(at[0], at[1], params.pourRadius, params.pourPerStep);
       simulator.step(timer.writes('simulation'));
     }
 
