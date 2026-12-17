@@ -42,6 +42,7 @@ async function main() {
   const restart = () => {
     player.hand.pos = { ...start };
     player.hand.vel = { x: 0, y: 0 };
+    player.hand.refill();
     player.target = { ...start };
     view.y = 3;
   };
@@ -103,6 +104,7 @@ async function main() {
     // Short lines, so the readout stays clear of the minimap.
     const status = [
       `${toolName(hand.tool)} · ${hand.team} hand`,
+      hint(hand),
       `keys 1-${teamTools[hand.team].length}, wheel; T team`,
       `holds  sand ${(1000 * carried.sand).toFixed(1)} L  water ${(1000 * carried.water).toFixed(1)} L`,
     ];
@@ -114,6 +116,21 @@ async function main() {
 }
 
 const toolName = (tool: string) => tool[0].toUpperCase() + tool.slice(1);
+
+/** What the current tool does, in a few words (short: the readout stays clear of the minimap). */
+function hint(hand: Hand): string {
+  switch (hand.tool) {
+    case 'carry': return 'hold: dig; again: drop';
+    case 'shove': return 'hold + move: bulldoze';
+    case 'trench': return 'hold + drag: dig channel';
+    case 'pack': return 'hold: harden the sand';
+    case 'wet': return 'puddle: scoop; sand: wet';
+    case 'fill': return 'hold on the blue tap';
+    case 'scoop': return 'hold on water: lift it';
+    case 'push': return `hold + move: ${hand.pushLeft.toFixed(1)} s left`;
+    case 'splash': return 'hold: throw your water';
+  }
+}
 
 /**
  * Number keys and the mouse wheel choose the hand's tool (only its team's). T swaps the hand to the

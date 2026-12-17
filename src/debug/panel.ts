@@ -36,6 +36,8 @@ const gameplaySliders: Slider<typeof gameplay>[] = [
   { key: 'toolRadius', label: 'Tool radius cells', min: 2, max: 16, step: 1 },
   { key: 'cameraPanZone', label: 'Camera scroll band (share)', min: 0.05, max: 0.4, step: 0.01 },
   { key: 'cameraPanSpeed', label: 'Camera scroll speed m/s', min: 1, max: 12, step: 0.1 },
+  { key: 'carryRadius', label: 'Carry radius cells', min: 1, max: 8, step: 0.5 },
+  { key: 'pushTime', label: 'Push time per round s', min: 0, max: 30, step: 0.5 },
   { key: 'sandCarry', label: 'Sand a hand carries L', min: 0.5, max: 20, step: 0.5 },
   { key: 'digRate', label: 'Dig and drop rate L/s', min: 0.5, max: 20, step: 0.5 },
   { key: 'waterCarry', label: 'Water a hand carries L', min: 0.5, max: 30, step: 0.5 },

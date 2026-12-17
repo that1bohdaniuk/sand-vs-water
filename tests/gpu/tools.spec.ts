@@ -70,6 +70,20 @@ test('carry: digging bare ground carries nothing, and a hand never holds more th
   expect(r.most).toBeGreaterThan(0.0029);
 });
 
+test('carry: a handful makes a pit and a pile you can see', async ({ page }) => {
+  const r = await inPage<{ pit: number; pile: number }>(page, `
+    ${lib}
+    const sim = makeSim({ sand: () => 0.25 });
+    use(sim, 90, 0, 'carry', { x: 2.6, y: 10 }, { x: 0, y: 0 });
+    release(sim, 0, 'carry');
+    use(sim, 90, 0, 'carry', { x: 2.6, y: 15 }, { x: 0, y: 0 });
+    const hs = await sim.readField('hs');
+    return { pit: 0.25 - Math.min(...hs), pile: Math.max(...hs) - 0.25 };
+  `);
+  expect(r.pit).toBeGreaterThan(0.05);
+  expect(r.pile).toBeGreaterThan(0.05);
+});
+
 test('shove: the sand moves along the stroke and none appears or vanishes', async ({ page }) => {
   const r = await inPage<{ moved: { x: number; y: number }; sand: number[]; hasNaN: boolean }>(page, `
     ${lib}
@@ -289,7 +303,7 @@ test('push: water under the hand speeds up along the stroke, never past the spee
 });
 
 test('splash: the carried water lands within the tool radius and the hand is empty', async ({ page }) => {
-  const r = await inPage<{ landed: number; elsewhere: number; left: number }>(page, `
+  const r = await inPage<{ landed: number; onTop: number; elsewhere: number; left: number }>(page, `
     ${lib}
     const { gameplay } = await import('/src/sim/params.ts');
     const sim = makeSim({ sand: (x, y) => (y >= 150 && y < 250 ? 0.1 : 0) });
@@ -298,11 +312,26 @@ test('splash: the carried water lands within the tool radius and the hand is emp
     const [hw, hm] = [await sim.readField('hw'), await sim.readField('hwMixed')];
     const total = hw.map((w, i) => w + hm[i]);
     const landed = within(total, 2.6, 10, gameplay.toolRadius + 0.01);
-    return { landed, elsewhere: total.reduce((a, b) => a + b, 0) * dx * dx - landed, left: (await sim.loads)[0].water };
+    // It lands as water you can see: on top of the sand, none of it inside.
+    const onTop = within(hw, 2.6, 10, gameplay.toolRadius + 0.01);
+    return { landed, onTop, elsewhere: total.reduce((a, b) => a + b, 0) * dx * dx - landed, left: (await sim.loads)[0].water };
   `);
   expect(r.landed).toBeCloseTo(0.005, 7);
+  expect(r.onTop).toBeCloseTo(0.005, 7);
   expect(r.elsewhere).toBe(0);
   expect(r.left).toBe(0);
+});
+
+test('splash then scoop: the water team gets its splashed water back', async ({ page }) => {
+  const r = await inPage<{ scooped: number }>(page, `
+    ${lib}
+    const sim = makeSim({ sand: () => 0.25, mixed: () => 0.25 / 3 });
+    use(sim, 120, 0, 'fill', { x: 2.6, y: -0.5 }, { x: 0, y: 0 });
+    use(sim, 1, 0, 'splash', { x: 2.6, y: 10 }, { x: 0, y: 0 });
+    use(sim, 150, 0, 'scoop', { x: 2.6, y: 10 }, { x: 0, y: 0 });
+    return { scooped: (await sim.loads)[0].water };
+  `);
+  expect(r.scooped).toBeCloseTo(0.005, 7);
 });
 
 test('a tool held for 1 s does the same at 30 and 60 frames per second', async ({ page }) => {

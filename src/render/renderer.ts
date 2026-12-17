@@ -1,5 +1,6 @@
 import type { Hand } from '../game/hand';
 import { gameplay, params } from '../sim/params';
+import { toolRadius } from '../sim/tools';
 import type { Simulator } from '../sim/simulator';
 import { camera, visibleStretch } from './camera';
 import code from './surface.wgsl?raw';
@@ -53,8 +54,8 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     const shown = hands.slice(0, maxHands);
     new Uint32Array(data, 48, 1)[0] = shown.length;
     const { top, bottom } = visibleStretch();
-    new Float32Array(data, 52, 4).set([gameplay.toolRadius * params.cellSize, gameplay.tapZone, top, bottom]);
-    shown.forEach((h, k) => new Float32Array(data, 80 + 16 * k, 3).set([h.pos.x, h.pos.y, h.team === 'water' ? 1 : 0]));
+    new Float32Array(data, 56, 3).set([gameplay.tapZone, top, bottom]);
+    shown.forEach((h, k) => new Float32Array(data, 80 + 16 * k, 4).set([h.pos.x, h.pos.y, h.team === 'water' ? 1 : 0, toolRadius(h.tool) * params.cellSize]));
     device.queue.writeBuffer(uniforms, 0, data);
   };
 
@@ -70,7 +71,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
   });
   const module = device.createShaderModule({ code });
   // The hand markers draw over everything and leave depth alone; the minimap has no depth at all.
-  const pipeline = (name: 'ground' | 'sand' | 'water' | 'marker' | 'map', blend?: GPUBlendState, depth: 'test' | 'over' | 'none' = 'test') => device.createRenderPipeline({
+  const pipeline = (name: 'ground' | 'sand' | 'water' | 'marker' | 'map' | 'tap', blend?: GPUBlendState, depth: 'test' | 'over' | 'none' = 'test') => device.createRenderPipeline({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: { module, entryPoint: `${name}Vertex` },
     fragment: { module, entryPoint: `${name}Fragment`, targets: [{ format, blend }] },
@@ -85,6 +86,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
   });
   const markerPipeline = pipeline('marker', undefined, 'over');
+  const tapPipeline = pipeline('tap');
   const mapPipeline = pipeline('map', undefined, 'none');
   // The simulator alternates between two buffers per field, so there are two bind groups to choose from.
   const groups = new Map<string, GPUBindGroup>();
@@ -116,6 +118,8 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
       pass.setPipeline(p);
       pass.drawIndexed(indices.length);
     }
+    pass.setPipeline(tapPipeline);
+    pass.draw(6);
     pass.setPipeline(markerPipeline);
     pass.draw(6, Math.min(hands.length, maxHands));
     pass.end();

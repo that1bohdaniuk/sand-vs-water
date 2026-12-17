@@ -15,7 +15,14 @@ export function advance(simulator: Simulator, players: Player[], steps: number, 
   for (let s = 0; s < steps; s++) {
     players.forEach(({ hand, target, held }, k) => {
       hand.update(target, dt);
-      simulator.applyTool(k, hand.tool, hand.pos, hand.vel, held);
+      // Push is rationed: holding it uses up the hand's Push time, and when that is gone it does nothing.
+      let using = held;
+      if (held && hand.tool === 'push') {
+        // Rounding leaves a hair of time after the last full step: that counts as used up.
+        using = hand.pushLeft > 1e-9;
+        hand.pushLeft = Math.max(0, hand.pushLeft - dt);
+      }
+      simulator.applyTool(k, hand.tool, hand.pos, hand.vel, using);
     });
     simulator.step(timing?.());
   }

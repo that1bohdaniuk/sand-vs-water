@@ -20,6 +20,8 @@ export const teamTools: Record<Team, readonly Tool[]> = {
 export class Hand {
   pos: Vec2;
   vel: Vec2 = { x: 0, y: 0 };
+  /** Seconds of Push this hand has left this round (gameplay.pushTime). */
+  pushLeft = gameplay.pushTime;
   private current: Tool;
 
   constructor(readonly team: Team, start: Vec2) {
@@ -34,6 +36,11 @@ export class Hand {
 
   set tool(tool: Tool) {
     if (teamTools[this.team].includes(tool)) this.current = tool;
+  }
+
+  /** A new round: Push is rationed per round. */
+  refill(): void {
+    this.pushLeft = gameplay.pushTime;
   }
 
   /** Chooses the team's tool number `n` (1 = first); numbers past the team's tools are ignored. */

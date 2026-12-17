@@ -2,10 +2,10 @@
 //   Fill:   in the tap zone, the hand fills at `rate` up to `capacity`. The only source of water.
 //   Scoop:  lifts pure water from the disc at `rate` up to `capacity`.
 //   Wet:    pressed with an empty hand it scoops like Scoop; pressed with water it gives it at
-//           `rate`, into the sand first.
-//   Splash: gives all the water the hand carries at once, into the sand first.
-// Given water fills the room left in the sand under the hand (up to the sand's height), in
-// proportion to that room; what does not fit lies on top, spread evenly over the disc.
+//           `rate` into the sand: it fills the room left in the sand under the hand (up to the
+//           sand's height), in proportion to that room, and what does not fit lies on top.
+//   Splash: throws all the water the hand carries at once, onto the ground: it lies on top,
+//           spread evenly over the disc, where it can run, soak in or be scooped up again.
 @group(0) @binding(2) var<storage, read> hs: array<f32>;
 @group(0) @binding(3) var<storage, read_write> hw: array<f32>;
 @group(0) @binding(4) var<storage, read_write> hm: array<f32>;
@@ -62,16 +62,17 @@ fn main(@builtin(local_invocation_index) k: u32) {
   if (under.z == 0.0 || load.water <= 0.0) { return; }
   let all = T.kind == SPLASH || T.rate * T.dt >= load.water;
   let amount = select(T.rate * T.dt, load.water, all) / area;
-  // Into the sand's room first, then the rest on top.
-  let intoSand = min(1.0, amount / max(under.y, 1e-30));
-  let onTop = max(0.0, amount - under.y) / under.z;
+  // Wet fills the sand's room first; Splash puts everything on top.
+  let room = select(under.y, 0.0, T.kind == SPLASH);
+  let intoSand = min(1.0, amount / max(room, 1e-30));
+  let onTop = max(0.0, amount - room) / under.z;
   var given = vec4f(0.0);
   for (var n = k; n < cells; n += THREADS) {
     let c = cellAt(b, n);
     if (inDisc(c)) {
       let i = index(c.x, c.y);
       let before = hw[i] + hm[i];
-      if (under.y > 0.0) { hm[i] += max(0.0, hs[i] - hm[i]) * intoSand; }
+      if (room > 0.0) { hm[i] += max(0.0, hs[i] - hm[i]) * intoSand; }
       hw[i] += onTop;
       given.x += hw[i] + hm[i] - before;
       wake(c);

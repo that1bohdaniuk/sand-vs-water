@@ -12,8 +12,7 @@ struct View {
   dx: f32,
   dryDepth: f32,
   handCount: u32,
-  // Radius of the marker under a hand (the tool's reach), metres.
-  markerRadius: f32,
+  _pad3: f32,
   // How far the hands can go beyond the top edge, metres. The minimap shows it.
   tapZone: f32,
   // The stretch of the strip the camera sees, y in metres, outlined on the minimap.
@@ -22,7 +21,7 @@ struct View {
   _pad0: f32,
   _pad1: f32,
   _pad2: f32,
-  // Per hand: x and y in metres, team (0 sand, 1 water), unused.
+  // Per hand: x and y in metres, team (0 sand, 1 water), and its tool's reach in metres.
   hands: array<vec4f, 4>,
 }
 
@@ -133,7 +132,7 @@ fn clip(world: vec3f) -> vec4f {
   let corners = array(vec2f(-1, -1), vec2f(1, -1), vec2f(-1, 1), vec2f(-1, 1), vec2f(1, -1), vec2f(1, 1));
   let hand = view.hands[k];
   let c = corners[v];
-  let at = hand.xy + c * view.markerRadius;
+  let at = hand.xy + c * hand.w;
   var out: Marker;
   out.position = clip(vec3f(at.x, surfaceAt(hand.xy) + 0.02, at.y));
   out.local = c;
@@ -168,7 +167,8 @@ struct Map {
 @fragment fn mapFragment(in: Map) -> @location(0) vec4f {
   let length = f32(view.height) * view.dx;
   let at = vec2f(in.uv.x * f32(view.width) * view.dx, mix(-view.tapZone, length, in.uv.y));
-  var colour = vec3f(0.3, 0.3, 0.32);
+  // Beyond the top edge: the tap, blue as in the view.
+  var colour = vec3f(0.16, 0.42, 0.72);
   if (at.y >= 0.0) {
     let i = cell(i32(floor(at.x / view.dx)), i32(floor(at.y / view.dx)));
     colour = vec3f(0.42, 0.4, 0.36);
@@ -187,4 +187,23 @@ struct Map {
     if (d < 0.45) { colour = select(teamColour(view.hands[k].z), vec3f(0.05), d > 0.33); }
   }
   return vec4f(colour, 1.0);
+}
+
+// The tap: a blue strip across the top end, beyond the sand, where water hands fill up.
+@vertex fn tapVertex(@builtin(vertex_index) v: u32) -> Marker {
+  let corners = array(vec2f(0, 0), vec2f(1, 0), vec2f(0, 1), vec2f(0, 1), vec2f(1, 0), vec2f(1, 1));
+  let c = corners[v];
+  let width = f32(view.width) * view.dx;
+  let at = vec2f(c.x * width, -view.tapZone * c.y);
+  var out: Marker;
+  out.position = clip(vec3f(at.x, surfaceAt(vec2f(width / 2.0, 0.0)), at.y));
+  out.local = vec2f(c.x * width, c.y * view.tapZone);
+  out.team = 1.0;
+  return out;
+}
+
+@fragment fn tapFragment(in: Marker) -> @location(0) vec4f {
+  // Diagonal stripes, so it reads as a place rather than as water.
+  let stripe = fract((in.local.x + in.local.y) * 2.5) < 0.5;
+  return vec4f(select(vec3f(0.16, 0.42, 0.72), vec3f(0.22, 0.52, 0.85), stripe), 1.0);
 }

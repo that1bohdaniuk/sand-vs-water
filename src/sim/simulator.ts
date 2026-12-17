@@ -1,6 +1,6 @@
 import { createFields, locate, type FieldName, type Fields, type PairName } from './fields';
 import { gameplay, lame, maxDiffusion, maxSpeed, params, sandSubstepSeconds, substepSeconds, type Params } from './params';
-import { toolInfo, toolNumbers, type Tool, type ToolFamily } from './tools';
+import { toolInfo, toolNumbers, toolRadius, type Tool, type ToolFamily } from './tools';
 import activeTilesCode from './shaders/active-tiles.wgsl?raw';
 import activityCode from './shaders/activity.wgsl?raw';
 import common from './shaders/common.wgsl?raw';
@@ -445,7 +445,7 @@ export class Simulator {
       const data = new ArrayBuffer(64);
       new Float32Array(data, 0, 8).set([
         use.at.x / params.cellSize, use.at.y / params.cellSize, use.dir.x, use.dir.y,
-        gameplay.toolRadius, params.stepMs / 1000, rate, capacity,
+        toolRadius(use.tool), params.stepMs / 1000, rate, capacity,
       ]);
       new Uint32Array(data, 32, 5).set([hand, id, use.held ? 1 : 0, use.at.y < 0 ? 1 : 0, params.idleSteps]);
       new Float32Array(data, 52, 2).set([gameplay.trenchHalfWidth, gameplay.trenchBankWidth]);

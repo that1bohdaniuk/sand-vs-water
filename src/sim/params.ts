@@ -105,6 +105,10 @@ export const gameplay = {
   tapZone: 1,
   /** Radius of the area a hand's tool works on, in cells. */
   toolRadius: 6,
+  /** Radius Carry digs and drops in, cells: a handful, so it makes a pit and a pile you can see. */
+  carryRadius: 2,
+  /** Seconds of Push each hand gets per round: it can breach big dams, so it is rationed. */
+  pushTime: 5,
   /** Sand a hand can carry, litres, and how fast Carry digs and drops it, litres per second. */
   sandCarry: 3,
   digRate: 3,

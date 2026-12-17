@@ -19,6 +19,11 @@ export const toolInfo: Record<Tool, { id: number; family: ToolFamily }> = {
   splash: { id: 8, family: 'water' },
 };
 
+/** Radius of the disc a tool works on, in cells. */
+export function toolRadius(tool: Tool): number {
+  return tool === 'carry' ? gameplay.carryRadius : gameplay.toolRadius;
+}
+
 /** How fast a tool works and how much a hand holds, in the units tool-common.wgsl expects. */
 export function toolNumbers(tool: Tool): { rate: number; capacity: number } {
   const g = gameplay;
