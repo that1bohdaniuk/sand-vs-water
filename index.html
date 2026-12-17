@@ -8,8 +8,9 @@
     <style>
       html, body { margin: 0; height: 100%; background: #1c1a17; color: #eee; font: 14px/1.4 ui-monospace, monospace; }
       body { display: grid; place-items: center; }
-      /* The view fits between the debug readout (left) and the panel (right). */
-      #game { --view: max(360px, min(95vmin, 1024px, calc(100vw - 720px))); display: flex; gap: 12px; align-items: center; }
+      /* The view and the minimap beside it fit between the debug readout (left) and the panel
+         (right). --map is the minimap's width over its height, set by the renderer. */
+      #game { --map: 0.17; --view: max(360px, min(95vmin, 1024px, calc((100vw - 600px) / (1 + 0.9 * var(--map)) - 12px))); display: flex; gap: 12px; align-items: center; }
       #view { width: var(--view); aspect-ratio: 1; cursor: crosshair; touch-action: none; }
       #minimap { height: calc(0.9 * var(--view)); }
       #overlay { position: fixed; top: 8px; left: 8px; margin: 0; padding: 6px 10px; background: #000a; white-space: pre; }

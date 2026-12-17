@@ -33,9 +33,9 @@ test('the sand bed starts 0.25 m deep at saturation 0.25, the stickiest', async 
       lo = Math.min(lo, phi);
       hi = Math.max(hi, phi);
     });
-    return { phi: [lo, hi], depth: [Math.min(...hs), Math.max(...hs)], sandCells };
+    return { phi: [lo, hi], depth: [fieldMin(hs), fieldMax(hs)], sandCells };
   `);
-  expect(r.sandCells).toBe(104 * 600);
+  expect(r.sandCells).toBe(208 * 600);
   expect(r.depth[0]).toBeCloseTo(0.25, 6);
   expect(r.depth[1]).toBeCloseTo(0.25, 6);
   expect(Math.abs(r.phi[0] - 0.25)).toBeLessThanOrEqual(0.01);
@@ -45,7 +45,7 @@ test('the sand bed starts 0.25 m deep at saturation 0.25, the stickiest', async 
 type Still = { sandSpeed: number; waterSpeed: number; seepSpeed: number; darcy: number; sandChange: number; goal: number };
 
 test('the untouched sandbox stays still', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const r = await inPage<Record<string, Still>>(page, `
     const { sandbox } = await import('/src/scenes/sandbox.ts');
     // Fastest speed of a layer, in cells holding more than a trace of it. Where a layer is absent its
@@ -90,7 +90,7 @@ test('the untouched sandbox stays still', async ({ page }) => {
 });
 
 test('seepage alone gives the water team nothing in a whole round, even on hard', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(400_000);
   const goal = await inPage<number>(page, `
     const { sandbox } = await import('/src/scenes/sandbox.ts');
     const sim = makeSim(sandbox('hard'));
@@ -190,7 +190,7 @@ test('on the sandbox, standing water soaks in at the limited rate, faster when d
 });
 
 test('a stream a water team can pour runs down normal and scores', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(360_000);
   const r = await inPage<{ goal: number; poured: number }>(page, `
     const { sandbox } = await import('/src/scenes/sandbox.ts');
     const sim = makeSim(sandbox('normal'));
@@ -208,7 +208,7 @@ test('a stream a water team can pour runs down normal and scores', async ({ page
 });
 
 test('a sand wall holds back surface water that has not soaked it', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const r = await inPage<{ past: number; upstream: number }>(page, `
     const { sandbox } = await import('/src/scenes/sandbox.ts');
     const { gameplay } = await import('/src/sim/params.ts');

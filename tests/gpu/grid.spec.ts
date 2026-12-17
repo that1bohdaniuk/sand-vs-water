@@ -1,24 +1,24 @@
 import { test, expect } from '@playwright/test';
 import { inPage, setup, square } from './helpers';
 
-test('the sandbox is a 104 x 600 strip of 8x8 tiles', async ({ page }) => {
+test('the sandbox is a 208 x 600 strip of 8x8 tiles', async ({ page }) => {
   await setup(page);
   const r = await inPage<{ width: number; height: number; cells: number; tiles: number }>(page, `
     const sim = makeSim({});
     return { width: params.gridWidth, height: params.gridHeight, cells: (await sim.readField('hw')).length, tiles: await sim.activeTiles() };
   `);
-  expect(r).toEqual({ width: 104, height: 600, cells: 104 * 600, tiles: 13 * 75 });
+  expect(r).toEqual({ width: 208, height: 600, cells: 208 * 600, tiles: 26 * 75 });
 });
 
 test('a scene sees x run across the strip and y along it', async ({ page }) => {
   await setup(page);
-  const r = await inPage<{ east: number; south: number }>(page, `
+  const r = await inPage<{ east: number; south: number; expected: number }>(page, `
     // A ramp along y: height says how far down the strip a cell is.
     const sim = makeSim({ terrain: (x, y) => y + x / 1000 });
     const H = await sim.readField('H');
-    return { east: H[nx - 1], south: H[(ny - 1) * nx] };
+    return { east: H[nx - 1], south: H[(ny - 1) * nx], expected: (nx - 1) / 1000 };
   `);
-  expect(r.east).toBeCloseTo(0.103, 6);
+  expect(r.east).toBeCloseTo(r.expected, 6);
   expect(r.south).toBeCloseTo(599, 6);
 });
 
@@ -60,7 +60,7 @@ test('sand poured into the four corners stays in the strip', async ({ page }) =>
 });
 
 test('a 256 x 256 run gives exactly the stats it gave before the grid became rectangular', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await setup(page, square);
   const r = await inPage<object>(page, `
     const { dam } = await import('/src/scenes/dam.ts');

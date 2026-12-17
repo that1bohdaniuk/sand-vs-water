@@ -69,7 +69,7 @@ test('projection puts an inadmissible strain on the yield surface', async ({ pag
 });
 
 test('wet sand at the best saturation stands taller than dry or soaked sand', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(300_000);
   // "Height" is the mean height over the cylinder's original footprint: the centre of every pile
   // stays near its starting height, so the peak alone can't tell a standing pile from a slumped one.
   const heights = await inPage<Record<string, number>>(page, `
@@ -91,7 +91,7 @@ test('wet sand at the best saturation stands taller than dry or soaked sand', as
 });
 
 test('thin sand films around a wet pile never run away at the speed limit', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(360_000);
   const fastest = await inPage<number[]>(page, `
     const sim = makeSim(piles(0.25));
     const fastest = [];
@@ -108,7 +108,7 @@ test('thin sand films around a wet pile never run away at the speed limit', asyn
 });
 
 test('5000 steps of a wet pile produce no NaN', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(360_000);
   const stats = await inPage<{ hasNaN: boolean }>(page, `
     const sim = makeSim(piles(0.25));
     await run(sim, 5000);

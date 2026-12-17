@@ -76,7 +76,7 @@ test.describe('square grid', () => {
     const after = await sim.readField('hs');
     let change = 0;
     for (let i = 0; i < after.length; i++) change = Math.max(change, Math.abs(after[i] - before[i]));
-    return { change, peakBefore: Math.max(...before), peakAfter: Math.max(...after) };
+    return { change, peakBefore: fieldMax(before), peakAfter: fieldMax(after) };
   `;
 
   test('with high friction a low dry mound stays put', async ({ page }) => {

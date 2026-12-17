@@ -15,6 +15,8 @@ function sizeMinimap(minimap: HTMLCanvasElement, width: number, height: number) 
   minimap.height = 900;
   minimap.width = Math.round((minimap.height * width * params.cellSize) / metresAlong);
   minimap.style.aspectRatio = `${minimap.width} / ${minimap.height}`;
+  // The page sizes the view so that it and the minimap fit beside each other (index.html).
+  minimap.parentElement?.style.setProperty('--map', String(minimap.width / minimap.height));
 }
 
 /** Draws the sandbox on `canvas` and, if given, the whole strip from above on `minimap`. */

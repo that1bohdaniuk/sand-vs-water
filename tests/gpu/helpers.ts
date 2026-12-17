@@ -5,8 +5,8 @@ export type Grid = { width: number; height: number };
 /** The square grid the baseline was built and tuned on. Tests with fixed cell positions use it. */
 export const square: Grid = { width: 256, height: 256 };
 
-/** The game's sandbox: 5.2 x 30 m. */
-export const strip: Grid = { width: 104, height: 600 };
+/** The game's sandbox: 10.4 x 30 m. */
+export const strip: Grid = { width: 208, height: 600 };
 
 export const gridName = ({ width, height }: Grid) => `${width}x${height}`;
 
@@ -58,6 +58,9 @@ export async function setup(page: Page, grid?: Grid) {
         return { x: x / total, y: y / total };
       },
       piles,
+      /** Smallest and largest value of a field. (Math.min(...field) overflows the stack on big grids.) */
+      fieldMin: (f: Float32Array) => f.reduce((a, b) => Math.min(a, b), Infinity),
+      fieldMax: (f: Float32Array) => f.reduce((a, b) => Math.max(a, b), -Infinity),
       /**
        * Runs \`fn probe(input: vec4f) -> vec4f\` (WGSL, written by the test) on each input, with the
        * simulation's own shared shader code and parameters available.

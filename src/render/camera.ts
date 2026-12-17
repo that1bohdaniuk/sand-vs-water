@@ -5,8 +5,8 @@ import { params } from '../sim/params';
  * `follow` moves it so it looks at a point on the sandbox from a fixed distance.
  */
 const elevation = (55 * Math.PI) / 180;
-/** Metres from the camera to the point it looks at: about 7 m of the strip fill the view. */
-const distance = 10;
+/** Metres from the camera to the point it looks at: far enough that the strip's whole width fits. */
+const distance = Math.max(10, 1.6 * params.gridWidth * params.cellSize);
 
 export const camera = {
   eye: [0, 0, 0],

@@ -187,3 +187,30 @@ sandbox with four hands using Carry, Trench, Push and Scoop every step while swe
 | Sandbox normal, stream and four hands using tools, idle tiles skipped | 975 | 2.34 | 2.43 |
 
 Per pass with four hands using tools (GPU ms per step): split water 0.48, sand velocity 0.42, evolve deformation 0.30, sand height 0.23, project deformation 0.23, extrapolate boundary 0.22, friction 0.16, water velocity 0.15, diffuse water 0.10, water height 0.08, active tiles 0.04, tools 0.03, drain 0.00.
+
+## The strip twice as wide, 2026-12-17
+
+After playtesting the sandbox is 208 x 600 cells (10.4 x 30 m), twice as wide, so every pass covers
+twice the cells. Measured on mains power. **Result: 3.7–5.9 ms per step, about 2.2 times the narrow
+strip and still inside the 8 ms budget, but with less room to spare: two catch-up steps in one frame
+now take about 11 ms.** The app runs at 60 fps on the M3 on mains power. On battery at low charge
+macOS slows the GPU and the game drops to 30 fps, with the narrow strip too.
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Figure 4 piles, all tiles | 1950 | 5.36 | 5.87 |
+| Figure 4 piles, idle tiles skipped | 874 | 4.20 | 4.66 |
+| Slope, dry, all tiles | 1950 | 5.47 | 5.90 |
+| Slope, dry, idle tiles skipped | 0 | 3.74 | 3.99 |
+| Slope under sand and flowing water, all tiles | 1950 | 5.35 | 5.73 |
+| Slope under sand and flowing water, idle tiles skipped | 1076 | 4.52 | 4.97 |
+| Dam low, washing out, all tiles | 1950 | 5.43 | 5.82 |
+| Dam low, washing out, idle tiles skipped | 1092 | 4.36 | 4.95 |
+| Dam medium, collapsing, all tiles | 1950 | 5.42 | 5.81 |
+| Dam medium, collapsing, idle tiles skipped | 858 | 4.23 | 4.68 |
+| Dam high, breaking, all tiles | 1950 | 5.44 | 5.93 |
+| Dam high, breaking, idle tiles skipped | 851 | 4.31 | 4.81 |
+| Sandbox normal, stream reaching the far end, all tiles | 1950 | 5.65 | 5.76 |
+| Sandbox normal, stream reaching the far end, idle tiles skipped | 1950 | 5.55 | 5.71 |
+| Sandbox normal, stream and four hands using tools, all tiles | 1950 | 5.56 | 5.54 |
+| Sandbox normal, stream and four hands using tools, idle tiles skipped | 1950 | 5.54 | 5.53 |

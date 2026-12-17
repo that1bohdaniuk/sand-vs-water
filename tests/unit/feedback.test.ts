@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Feedback } from '../../src/game/feedback';
 import { Hand } from '../../src/game/hand';
+import { gameplay } from '../../src/sim/params';
 import type { Load } from '../../src/sim/simulator';
 import type { ToolReport } from '../../src/sim/tools';
 
@@ -14,7 +15,7 @@ describe('tool messages', () => {
     const feedback = new Feedback();
     const hand = new Hand('sand', { x: 2, y: 5 });
     const m = feedback.update(0, hand, true, report({ code: 'took', okCount: 1, okCode: 'took' }), { ...empty, sand: 0.0015 });
-    expect(m).toEqual({ text: 'Carry: digging, 1.5 of 3 L', ok: true });
+    expect(m).toEqual({ text: `Carry: digging, 1.5 of ${gameplay.sandCarry} L`, ok: true });
   });
 
   it('says why a tool did nothing, in orange, and what to do instead', () => {

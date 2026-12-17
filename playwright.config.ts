@@ -4,6 +4,8 @@ import { defineConfig } from '@playwright/test';
 // Their own port, so they never attach to some other dev server by accident.
 export default defineConfig({
   testDir: 'tests/gpu',
+  // GPU runs of a whole 208 x 600 sandbox take a while, more so on a Mac on battery.
+  timeout: 120_000,
   use: {
     baseURL: 'http://localhost:5199',
     channel: 'chrome',

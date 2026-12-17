@@ -91,7 +91,7 @@ test('number keys and the wheel switch tools, Tab takes over the next hand, and 
   await page.keyboard.press('Tab');
   await page.keyboard.press('1');
   await page.mouse.down();
-  await expect(overlay).toContainText(/holds {2}sand [1-3]\.\d L/, { timeout: 5000 });
+  await expect(overlay).toContainText(/holds {2}sand [1-9]\d*\.\d L/, { timeout: 5000 });
   await page.mouse.up();
 });
 

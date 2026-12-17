@@ -111,7 +111,7 @@ test.describe('square grid', () => {
       const quiet = await sim.activeTiles();
       sim.addWater(128, 128, 4, 0.5);
       await run(sim, 120);
-      return { quiet, peak: Math.max(...(await sim.readField('hw'))) };
+      return { quiet, peak: fieldMax(await sim.readField('hw')) };
     `);
     expect(r.quiet).toBe(0);
     // Poured as a 4-cell disc it starts about 3.2 m deep; it must have spread out.
@@ -126,12 +126,12 @@ test.describe('square grid', () => {
       const sim = makeSim({ sand: cone });
       await run(sim, 120);
       const quiet = await sim.activeTiles();
-      const peakBefore = Math.max(...(await sim.readField('hs')));
+      const peakBefore = fieldMax(await sim.readField('hs'));
       params.friction = 0.05;
       params.cohesion0 = 0;
       sim.wake();
       await run(sim, 300);
-      return { quiet, peakBefore, peakAfter: Math.max(...(await sim.readField('hs'))) };
+      return { quiet, peakBefore, peakAfter: fieldMax(await sim.readField('hs')) };
     `);
     expect(r.quiet).toBe(0);
     expect(r.peakAfter).toBeLessThan(r.peakBefore - 0.05);

@@ -7,6 +7,9 @@ test.beforeEach(({ page }) => setup(page));
 // y along it. `use` applies a tool `n` times without stepping the physics, so only the tool acts.
 const lib = `
   const L = 0.001;
+  const { gameplay: g } = await import('/src/sim/params.ts');
+  // Capacities and rates in m³ and m³/s.
+  const sandCap = g.sandCarry * L, waterCap = g.waterCarry * L, fillRate = g.fillRate * L;
   const dx = params.cellSize;
   const use = (sim, n, hand, tool, at, dir, held = true) => {
     for (let k = 0; k < n; k++) { sim.applyTool(hand, tool, at, dir, held); sim.flushTools(); }
@@ -28,12 +31,13 @@ const lib = `
 `;
 
 test('carry: sand in the grid plus sand carried stays constant across dig and dump', async ({ page }) => {
-  const r = await inPage<{ before: { sand: number; water: number }; full: number; afterDump: number; landed: number; after: { sand: number; water: number } }>(page, `
+  const r = await inPage<{ before: { sand: number; water: number }; full: number; afterDump: number; landed: number; after: { sand: number; water: number }; cap: number }>(page, `
     ${lib}
-    const patch = (x, y) => (x >= 20 && x < 84 && y >= 100 && y < 200 ? 0.1 : 0);
-    const sim = makeSim({ sand: patch, mixed: (x, y) => 0.03 * patch(x, y) });
+    // Deep enough that the disc under the hand holds more than a handful.
+    const patch = (x, y) => (x >= 20 && x < 84 && y >= 100 && y < 200 ? 0.3 : 0);
+    const sim = makeSim({ sand: patch, mixed: (x, y) => 0.1 * patch(x, y) });
     const before = await totals(sim);
-    // Hold for 1.5 s: at 3 L/s the hand is full after 1 s and must stop there.
+    // Hold for 1.5 s: digging a handful a second, the hand is full after 1 s and must stop there.
     use(sim, 90, 0, 'carry', { x: 2.6, y: 7.5 }, { x: 0, y: 0 });
     const full = (await sim.loads)[0].sand;
     release(sim, 0, 'carry');
@@ -41,18 +45,18 @@ test('carry: sand in the grid plus sand carried stays constant across dig and du
     use(sim, 90, 0, 'carry', { x: 2.6, y: 15 }, { x: 0, y: 0 });
     const afterDump = (await sim.loads)[0].sand;
     const landed = within(await sim.readField('hs'), 2.6, 15, 7);
-    return { before, full, afterDump, landed, after: await totals(sim) };
+    return { before, full, afterDump, landed, after: await totals(sim), cap: sandCap };
   `);
-  // Loads are 32-bit floats on the GPU: equal to about 0.1 µL.
-  expect(r.full).toBeCloseTo(0.003, 7);
+  // Loads are 32-bit floats on the GPU: equal to about 1 µL.
+  expect(r.full).toBeCloseTo(r.cap, 6);
   expect(r.afterDump).toBe(0);
-  expect(r.landed).toBeCloseTo(0.003, 7);
+  expect(r.landed).toBeCloseTo(r.cap, 6);
   expect(Math.abs(r.after.sand - r.before.sand) / r.before.sand).toBeLessThan(1e-6);
   expect(Math.abs(r.after.water - r.before.water) / r.before.water).toBeLessThan(1e-6);
 });
 
-test('carry: digging bare ground carries nothing, and a hand never holds more than 3 L', async ({ page }) => {
-  const r = await inPage<{ bare: number; most: number }>(page, `
+test('carry: digging bare ground carries nothing, and a hand never holds more than its capacity', async ({ page }) => {
+  const r = await inPage<{ bare: number; most: number; cap: number }>(page, `
     ${lib}
     const sim = makeSim({ sand: (x, y) => (y >= 300 ? 0.3 : 0) });
     use(sim, 60, 0, 'carry', { x: 2.6, y: 5 }, { x: 0, y: 0 });
@@ -62,12 +66,12 @@ test('carry: digging bare ground carries nothing, and a hand never holds more th
       use(sim, 30, 1, 'carry', { x: 2.6, y: 20 }, { x: 0, y: 0 });
       most = Math.max(most, (await sim.loads)[1].sand);
     }
-    return { bare, most };
+    return { bare, most, cap: sandCap };
   `);
   expect(r.bare).toBe(0);
   // Up to 32-bit rounding of the load (a few µL); never a measurable amount more.
-  expect(r.most).toBeLessThanOrEqual(0.003 + 1e-8);
-  expect(r.most).toBeGreaterThan(0.0029);
+  expect(r.most).toBeLessThanOrEqual(r.cap + 1e-8);
+  expect(r.most).toBeGreaterThan(0.97 * r.cap);
 });
 
 test('carry: a handful makes a pit and a pile you can see', async ({ page }) => {
@@ -78,7 +82,7 @@ test('carry: a handful makes a pit and a pile you can see', async ({ page }) => 
     release(sim, 0, 'carry');
     use(sim, 90, 0, 'carry', { x: 2.6, y: 15 }, { x: 0, y: 0 });
     const hs = await sim.readField('hs');
-    return { pit: 0.25 - Math.min(...hs), pile: Math.max(...hs) - 0.25 };
+    return { pit: 0.25 - fieldMin(hs), pile: fieldMax(hs) - 0.25 };
   `);
   expect(r.pit).toBeGreaterThan(0.05);
   expect(r.pile).toBeGreaterThan(0.05);
@@ -141,7 +145,7 @@ test('trench: drags a channel along the stroke and piles the sand on both sides'
 });
 
 test('pack: a packed wall loses less sand to the same overflowing water than an unpacked one', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(360_000);
   const r = await inPage<{ packed: number; plain: number; bonus: number }>(page, `
     ${lib}
     const { gameplay } = await import('/src/sim/params.ts');
@@ -161,9 +165,9 @@ test('pack: a packed wall loses less sand to the same overflowing water than an 
       if (pack) {
         const radius = gameplay.toolRadius;
         gameplay.toolRadius = 16;
-        for (let x = 0.2; x < 5.2; x += 0.5) for (let y = wallY * dx - 0.6; y <= wallY * dx + 0.6; y += 0.4) use(sim, 40, 0, 'pack', { x, y }, { x: 0, y: 0 });
+        for (let x = 0.2; x < nx * dx; x += 0.5) for (let y = wallY * dx - 0.6; y <= wallY * dx + 0.6; y += 0.4) use(sim, 40, 0, 'pack', { x, y }, { x: 0, y: 0 });
         gameplay.toolRadius = radius;
-        bonus = Math.min(...(await sim.readField('pack')).filter((_, i) => wall(i % nx, Math.floor(i / nx)) > 0.01));
+        bonus = fieldMin((await sim.readField('pack')).filter((_, i) => wall(i % nx, Math.floor(i / nx)) > 0.01));
       }
       const before = within(await sim.readField('hs'), 2.6, wallY * dx, 1e9);
       await run(sim, 600);
@@ -184,7 +188,7 @@ test('pack: a packed wall loses less sand to the same overflowing water than an 
 });
 
 test('pack: a packed patch that washes away leaves no bonus on the bare ground', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const r = await inPage<{ packedBefore: number; sandLeft: number; bonusOnBare: number }>(page, `
     ${lib}
     // Slippery ground, so the flood can carry the thin patch off.
@@ -192,7 +196,7 @@ test('pack: a packed patch that washes away leaves no bonus on the bare ground',
     const patch = (x, y) => (Math.hypot(x + 0.5 - 52, y + 0.5 - 100) < 8 ? 0.01 : 0);
     const sim = makeSim({ terrain: (x, y) => (ny - y) * 0.004, sand: patch, water: (x, y) => (y < 90 ? 0.3 : 0) });
     use(sim, 40, 0, 'pack', { x: 2.6, y: 5 }, { x: 0, y: 0 });
-    const packedBefore = Math.max(...(await sim.readField('pack')));
+    const packedBefore = fieldMax(await sim.readField('pack'));
     await run(sim, 600);
     const [hs, pack] = [await sim.readField('hs'), await sim.readField('pack')];
     let bonusOnBare = 0, sandLeft = 0;
@@ -230,8 +234,8 @@ test('wet: a scoop from a puddle soaks into the sand under the hand, and no wate
   expect(Math.abs(r.water[1] - r.water[0]) / r.water[0]).toBeLessThan(1e-6);
 });
 
-test('fill: only in the tap zone, at 2.5 L/s, up to 5 L', async ({ page }) => {
-  const r = await inPage<{ oneSecond: number; threeSeconds: number; onSand: number }>(page, `
+test('fill: only in the tap zone, at the fill rate, up to the capacity', async ({ page }) => {
+  const r = await inPage<{ oneSecond: number; threeSeconds: number; onSand: number; rate: number; cap: number }>(page, `
     ${lib}
     const sim = makeSim({});
     use(sim, 60, 0, 'fill', { x: 2.6, y: -0.5 }, { x: 0, y: 0 });
@@ -239,10 +243,12 @@ test('fill: only in the tap zone, at 2.5 L/s, up to 5 L', async ({ page }) => {
     use(sim, 120, 0, 'fill', { x: 2.6, y: -0.5 }, { x: 0, y: 0 });
     const threeSeconds = (await sim.loads)[0].water;
     use(sim, 120, 1, 'fill', { x: 2.6, y: 0.5 }, { x: 0, y: 0 });
-    return { oneSecond, threeSeconds, onSand: (await sim.loads)[1].water };
+    return { oneSecond, threeSeconds, onSand: (await sim.loads)[1].water, rate: fillRate, cap: waterCap };
   `);
-  expect(r.oneSecond).toBeCloseTo(0.0025, 9);
-  expect(r.threeSeconds).toBeCloseTo(0.005, 9);
+  // One second fills at the rate, three fill the hand (capacity = 2 s of filling).
+  expect(r.cap / r.rate).toBe(2);
+  expect(r.oneSecond).toBeCloseTo(r.rate, 7);
+  expect(r.threeSeconds).toBeCloseTo(r.cap, 7);
   expect(r.onSand).toBe(0);
 });
 
@@ -303,7 +309,7 @@ test('push: water under the hand speeds up along the stroke, never past the spee
 });
 
 test('splash: the carried water lands within the tool radius and the hand is empty', async ({ page }) => {
-  const r = await inPage<{ landed: number; onTop: number; elsewhere: number; left: number }>(page, `
+  const r = await inPage<{ landed: number; onTop: number; elsewhere: number; left: number; cap: number }>(page, `
     ${lib}
     const { gameplay } = await import('/src/sim/params.ts');
     const sim = makeSim({ sand: (x, y) => (y >= 150 && y < 250 ? 0.1 : 0) });
@@ -314,24 +320,24 @@ test('splash: the carried water lands within the tool radius and the hand is emp
     const landed = within(total, 2.6, 10, gameplay.toolRadius + 0.01);
     // It lands as water you can see: on top of the sand, none of it inside.
     const onTop = within(hw, 2.6, 10, gameplay.toolRadius + 0.01);
-    return { landed, onTop, elsewhere: total.reduce((a, b) => a + b, 0) * dx * dx - landed, left: (await sim.loads)[0].water };
+    return { landed, onTop, elsewhere: total.reduce((a, b) => a + b, 0) * dx * dx - landed, left: (await sim.loads)[0].water, cap: waterCap };
   `);
-  expect(r.landed).toBeCloseTo(0.005, 7);
-  expect(r.onTop).toBeCloseTo(0.005, 7);
+  expect(r.landed).toBeCloseTo(r.cap, 6);
+  expect(r.onTop).toBeCloseTo(r.cap, 6);
   expect(r.elsewhere).toBe(0);
   expect(r.left).toBe(0);
 });
 
 test('splash then scoop: the water team gets its splashed water back', async ({ page }) => {
-  const r = await inPage<{ scooped: number }>(page, `
+  const r = await inPage<{ scooped: number; cap: number }>(page, `
     ${lib}
     const sim = makeSim({ sand: () => 0.25, mixed: () => 0.25 / 3 });
     use(sim, 120, 0, 'fill', { x: 2.6, y: -0.5 }, { x: 0, y: 0 });
     use(sim, 1, 0, 'splash', { x: 2.6, y: 10 }, { x: 0, y: 0 });
     use(sim, 150, 0, 'scoop', { x: 2.6, y: 10 }, { x: 0, y: 0 });
-    return { scooped: (await sim.loads)[0].water };
+    return { scooped: (await sim.loads)[0].water, cap: waterCap };
   `);
-  expect(r.scooped).toBeCloseTo(0.005, 7);
+  expect(r.scooped).toBeCloseTo(r.cap, 6);
 });
 
 test('a tool held for 1 s does the same at 30 and 60 frames per second', async ({ page }) => {

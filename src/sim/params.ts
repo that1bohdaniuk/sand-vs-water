@@ -2,10 +2,11 @@
 export const params = {
   /**
    * Cells across the sandbox (x, east) and along it (y, south, away from the tap). Both are
-   * multiples of the 8-cell tile. 104 x 600 cells make the 5.2 x 30 m strip of the design.
+   * multiples of the 8-cell tile. 208 x 600 cells make a 10.4 x 30 m strip (the design's 5 m,
+   * doubled after playtesting).
    * A simulator takes the size when it is created; changing it later needs a new simulator.
    */
-  gridWidth: 104,
+  gridWidth: 208,
   gridHeight: 600,
   /** Width of one cell. */
   cellSize: 0.05,
@@ -106,7 +107,7 @@ export const gameplay = {
   /** Radius of the area a hand's tool works on, in cells. */
   toolRadius: 6,
   /** Radius Carry digs and drops in, cells: a handful, so it makes a pit and a pile you can see. */
-  carryRadius: 2,
+  carryRadius: 5,
   /** The round: sand builds, then water floods; water wins with this many litres past the far end. */
   buildTime: 60,
   floodTime: 180,
@@ -116,11 +117,11 @@ export const gameplay = {
   /** Seconds of Push each hand gets per round: it can breach big dams, so it is rationed. */
   pushTime: 5,
   /** Sand a hand can carry, litres, and how fast Carry digs and drops it, litres per second. */
-  sandCarry: 3,
-  digRate: 3,
+  sandCarry: 30,
+  digRate: 30,
   /** Water a water hand can carry, litres, and how fast it fills, scoops and wets, litres per second. */
-  waterCarry: 5,
-  fillRate: 2.5,
+  waterCarry: 50,
+  fillRate: 25,
   /** Water the sand team's Wet tool scoops at a time, litres. */
   wetScoop: 0.5,
   /** Trench: how fast it digs, metres of depth per second, the channel's half width and each bank's width, cells. */
