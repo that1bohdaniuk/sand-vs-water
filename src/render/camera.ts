@@ -1,17 +1,13 @@
-import { params } from '../sim/params';
+import { gameplay, params } from '../sim/params';
 
 /**
- * A camera south of the point it looks at, looking north and down. It follows the player's hand:
- * `follow` moves it so it looks at a point on the sandbox from a fixed distance.
+ * A camera south of the point it looks at, looking north and down. `follow` moves it so it looks
+ * at a point on the sandbox from gameplay.cameraDistance, tilted down by gameplay.cameraTilt.
  */
-const elevation = (55 * Math.PI) / 180;
-/** Metres from the camera to the point it looks at: far enough that the strip's whole width fits. */
-const distance = Math.max(10, 1.6 * params.gridWidth * params.cellSize);
-
 export const camera = {
   eye: [0, 0, 0],
-  sin: Math.sin(elevation),
-  cos: Math.cos(elevation),
+  sin: 0,
+  cos: 1,
   /** Tangent of half the field of view. */
   tan: Math.tan((40 * Math.PI) / 360),
   near: 0.5,
@@ -20,13 +16,25 @@ export const camera = {
 
 /** Points the camera at (x, y) on the sandbox, in metres, at height `height`. */
 export function follow(x: number, y: number, height: number): void {
-  camera.eye = [x, height + distance * camera.sin, y + distance * camera.cos];
+  const tilt = (gameplay.cameraTilt * Math.PI) / 180;
+  camera.sin = Math.sin(tilt);
+  camera.cos = Math.cos(tilt);
+  const d = gameplay.cameraDistance;
+  camera.eye = [x, height + d * camera.sin, y + d * camera.cos];
 }
 
-/** The stretch of the strip on screen, straight ahead: y in metres at the top and bottom edges. */
-export function visibleStretch(): { top: number; bottom: number } {
-  const ground = camera.eye[1] - distance * camera.sin;
-  return { top: pointOnPlane(0, 1, ground)?.y ?? 0, bottom: pointOnPlane(0, -1, ground)?.y ?? 0 };
+/**
+ * What is on screen, in metres: y at the top and bottom edges straight ahead, and x at the left
+ * and right edges where the camera looks.
+ */
+export function visibleStretch(): { top: number; bottom: number; left: number; right: number } {
+  const ground = camera.eye[1] - gameplay.cameraDistance * camera.sin;
+  return {
+    top: pointOnPlane(0, 1, ground)?.y ?? 0,
+    bottom: pointOnPlane(0, -1, ground)?.y ?? 0,
+    left: pointOnPlane(-1, 0, ground)?.x ?? 0,
+    right: pointOnPlane(1, 0, ground)?.x ?? 0,
+  };
 }
 
 // Start over the middle of the top end.

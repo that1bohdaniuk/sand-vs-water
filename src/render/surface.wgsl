@@ -15,11 +15,11 @@ struct View {
   _pad3: f32,
   // How far the hands can go beyond the top edge, metres. The minimap shows it.
   tapZone: f32,
-  // The stretch of the strip the camera sees, y in metres, outlined on the minimap.
+  // What the camera sees, in metres (y at the top and bottom, x at the sides), outlined on the minimap.
   viewTop: f32,
   viewBottom: f32,
-  _pad0: f32,
-  _pad1: f32,
+  viewLeft: f32,
+  viewRight: f32,
   _pad2: f32,
   // Per hand: x and y in metres, team (0 sand, 1 water, plus 2 for the hand the player controls),
   // and its tool's reach in metres.
@@ -188,9 +188,13 @@ struct Map {
       colour = mix(colour, vec3f(0.1, 0.35, 0.75), clamp(0.5 + water[i] * 10.0, 0.0, 0.95));
     }
   }
-  // What the camera sees: a light frame across the strip.
-  let lines = abs(at.y - view.viewTop) < 0.12 || abs(at.y - view.viewBottom) < 0.12;
-  if (lines && at.y > view.viewTop - 0.2 && at.y < view.viewBottom + 0.2) { colour = mix(colour, vec3f(1.0), 0.7); }
+  // What the camera sees: a light frame.
+  let line = 0.12;
+  let inY = at.y > view.viewTop - line && at.y < view.viewBottom + line;
+  let inX = at.x > view.viewLeft - line && at.x < view.viewRight + line;
+  let across = (abs(at.y - view.viewTop) < line || abs(at.y - view.viewBottom) < line) && inX;
+  let along = (abs(at.x - view.viewLeft) < line || abs(at.x - view.viewRight) < line) && inY;
+  if (across || along) { colour = mix(colour, vec3f(1.0), 0.7); }
   for (var k = 0u; k < view.handCount; k++) {
     let d = distance(at, view.hands[k].xy);
     // The hand you play is outlined in white.

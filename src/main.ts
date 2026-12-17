@@ -41,7 +41,7 @@ async function main() {
     const cy = Math.min(params.gridHeight - 1, Math.max(0, Math.floor(y / params.cellSize)));
     return (scene.terrain?.(cx, cy) ?? 0) + (scene.sand?.(cx, cy) ?? 0);
   };
-  const view = new PanCamera(3);
+  const view = new PanCamera(width / 2, 3);
 
   /** The round on the sandbox; null in the debug scenes, where every tool always works. */
   let round: Round | null = null;
@@ -59,7 +59,11 @@ async function main() {
     lookAt(players[controlled].hand);
   };
   /** The camera jumps to a hand (when taking it over, or at the start of a round). */
-  const lookAt = (hand: Hand) => (view.y = hand.pos.y + 2);
+  const lookAt = (hand: Hand) => {
+    view.x = hand.pos.x;
+    view.y = hand.pos.y + 2;
+    view.update([0, 0], 0);
+  };
   dealHands({ A: 'sand', B: 'water' });
 
   /** Starts a round on a fresh sandbox; the next rounds follow on their own, teams swapping. */
@@ -147,7 +151,7 @@ async function main() {
     // The round's clock runs once a difficulty is chosen.
     const playing = round && startScreen.hidden;
     for (let i = 0; i < steps; i++) {
-      view.update(pointer.at?.[1] ?? null, params.stepMs / 1000);
+      view.update(pointer.at, params.stepMs / 1000);
       // While the button is held, the debug brush pours under the hand.
       const [x, y] = [hand.pos.x / params.cellSize, hand.pos.y / params.cellSize];
       if (pointer.held && y >= 0 && panel.brush === 'sand') simulator.addSand(x, y, params.pourRadius, params.pourPerStep);
@@ -155,7 +159,7 @@ async function main() {
       advance(simulator, players, 1, () => (wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes }), allowed);
       if (playing) round!.update(params.stepMs / 1000, goal());
     }
-    follow(width / 2, view.y, surfaceAt(width / 2, view.y));
+    follow(view.x, view.y, surfaceAt(view.x, view.y));
 
     render(players.map((p) => p.hand), controlled, timer.writes('render'));
 

@@ -98,6 +98,15 @@ export const gameplay = {
   dropEasy: 0.1,
   dropNormal: 0.3,
   dropHard: 0.6,
+  /**
+   * The basin at the top end: a sand rim across the strip `basinLength` from the top edge,
+   * `rimHeight` above the bed, holding a lake that starts `basinFreeboard` below the rim's crest.
+   * A source pours `sourceRate` litres per second into it all round, so left alone it spills.
+   */
+  basinLength: 2.5,
+  rimHeight: 0.2,
+  basinFreeboard: 0.05,
+  sourceRate: 20,
   /** Top speed of a hand, m/s: a running 10-12 year old. */
   handMaxSpeed: 4.5,
   /** How fast a hand speeds up or slows down, m/s². */
@@ -138,8 +147,11 @@ export const gameplay = {
   cameraPanZone: 0.15,
   /** Scrolling speed with the pointer at the very edge, m/s: as fast as a hand runs. */
   cameraPanSpeed: 4.5,
-  /** The camera's centre stays this far from both ends of the strip, metres. */
+  /** The camera's centre stays this far from the ends and sides of the strip, metres. */
   cameraEndMargin: 1.5,
+  /** Metres from the camera to the point it looks at, and how steeply it looks down, degrees. */
+  cameraDistance: 7,
+  cameraTilt: 45,
 };
 
 export type Gameplay = typeof gameplay;

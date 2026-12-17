@@ -55,8 +55,8 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     new Float32Array(data, 40, 2).set([params.cellSize, params.dryDepth]);
     const shown = hands.slice(0, maxHands);
     new Uint32Array(data, 48, 1)[0] = shown.length;
-    const { top, bottom } = visibleStretch();
-    new Float32Array(data, 56, 3).set([gameplay.tapZone, top, bottom]);
+    const { top, bottom, left, right } = visibleStretch();
+    new Float32Array(data, 56, 5).set([gameplay.tapZone, top, bottom, left, right]);
     // Team: 0 sand, 1 water, plus 2 for the hand the player controls.
     shown.forEach((h, k) => new Float32Array(data, 80 + 16 * k, 4).set([
       h.pos.x, h.pos.y, (h.team === 'water' ? 1 : 0) + (k === selected ? 2 : 0), toolRadius(h.tool) * params.cellSize,
