@@ -1,20 +1,25 @@
-/** Measures how long named GPU passes take, without making the frame wait for the answer. */
-export class PassTimer<Name extends string> {
-  /** Latest measured milliseconds per pass. Empty if the GPU can't measure. */
-  readonly ms: Partial<Record<Name, number>> = {};
+/** Up to this many passes are timed per frame. */
+const SLOTS = 512;
 
+/**
+ * Measures how long GPU passes take, summed by name, without making a frame wait for the answer.
+ * A name may be used by many passes per frame; their times add up.
+ */
+export class PassTimer {
   private readonly querySet?: GPUQuerySet;
   private readonly resolveBuffer?: GPUBuffer;
   private readonly readBuffer?: GPUBuffer;
-  private readonly measured = new Set<Name>();
+  /** Names of the slots used this frame, in order. */
+  private slots: string[] = [];
   private busy = false;
+  private totals = new Map<string, number>();
+  private frames = 0;
 
-  constructor(private readonly device: GPUDevice, private readonly names: readonly Name[]) {
+  constructor(private readonly device: GPUDevice) {
     if (!device.features.has('timestamp-query')) return;
-    const count = names.length * 2;
-    this.querySet = device.createQuerySet({ type: 'timestamp', count });
-    this.resolveBuffer = device.createBuffer({ size: count * 8, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
-    this.readBuffer = device.createBuffer({ size: count * 8, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    this.querySet = device.createQuerySet({ type: 'timestamp', count: SLOTS * 2 });
+    this.resolveBuffer = device.createBuffer({ size: SLOTS * 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+    this.readBuffer = device.createBuffer({ size: SLOTS * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   }
 
   get supported(): boolean {
@@ -22,36 +27,46 @@ export class PassTimer<Name extends string> {
   }
 
   /** Pass this to beginComputePass / beginRenderPass. */
-  writes(name: Name): GPUComputePassTimestampWrites | undefined {
-    if (!this.querySet) return undefined;
-    this.measured.add(name);
-    const i = this.names.indexOf(name) * 2;
+  writes = (name: string): GPUComputePassTimestampWrites | undefined => {
+    if (!this.querySet || this.busy || this.slots.length >= SLOTS) return undefined;
+    const i = this.slots.length * 2;
+    this.slots.push(name);
     return { querySet: this.querySet, beginningOfPassWriteIndex: i, endOfPassWriteIndex: i + 1 };
-  }
+  };
 
   /** Call once at the end of a frame. */
   collect(): void {
-    const measured = [...this.measured];
-    this.measured.clear();
+    const names = this.slots;
+    this.slots = [];
     const { querySet, resolveBuffer, readBuffer } = this;
     if (!querySet || !resolveBuffer || !readBuffer || this.busy) return;
+    this.frames++;
+    if (names.length === 0) return;
 
     const encoder = this.device.createCommandEncoder();
-    encoder.resolveQuerySet(querySet, 0, querySet.count, resolveBuffer, 0);
-    encoder.copyBufferToBuffer(resolveBuffer, 0, readBuffer, 0, readBuffer.size);
+    encoder.resolveQuerySet(querySet, 0, names.length * 2, resolveBuffer, 0);
+    encoder.copyBufferToBuffer(resolveBuffer, 0, readBuffer, 0, names.length * 16);
     this.device.queue.submit([encoder.finish()]);
 
     this.busy = true;
-    readBuffer.mapAsync(GPUMapMode.READ).then(() => {
-      const times = new BigUint64Array(readBuffer.getMappedRange());
-      for (const name of measured) {
-        const i = this.names.indexOf(name) * 2;
-        this.ms[name] = Number(times[i + 1] - times[i]) / 1e6;
-      }
+    readBuffer.mapAsync(GPUMapMode.READ, 0, names.length * 16).then(() => {
+      const times = new BigUint64Array(readBuffer.getMappedRange(0, names.length * 16));
+      names.forEach((name, k) => {
+        const ms = Number(times[2 * k + 1] - times[2 * k]) / 1e6;
+        this.totals.set(name, (this.totals.get(name) ?? 0) + ms);
+      });
       readBuffer.unmap();
       this.busy = false;
     }, () => {
       // Device lost. The error screen already says so.
     });
+  }
+
+  /** Average milliseconds per measured frame for each name since the last call, then starts over. */
+  takeAverages(): Map<string, number> {
+    const averages = new Map([...this.totals].map(([name, total]) => [name, total / Math.max(1, this.frames)]));
+    this.totals = new Map();
+    this.frames = 0;
+    return averages;
   }
 }

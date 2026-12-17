@@ -9,6 +9,8 @@ export const params = {
   stepMs: 1000 / 60,
   /** Water updates per step. More allows faster flow. */
   waterSubsteps: 2,
+  /** T: sand updates per water update (paper §4.3, Algorithm 1). */
+  sandSubsteps: 3,
   /** Most steps run in one frame, so a hitch can't snowball. */
   maxStepsPerFrame: 4,
   /** Cells shallower than this count as dry. */
@@ -20,15 +22,36 @@ export const params = {
   /** μ: sand-ground friction coefficient (paper §3.3.1). Dry sand settles at slopes up to μ. */
   friction: 0.6,
   /** c_e: how strongly water inside sand drags the sand along, kg/(m³·s) (paper §3.4.2). */
-  exchange: 2000,
+  exchange: 1e5,
   /** c_d: how fast water spreads through sand, m²/s (paper §3.4.1). At most maxDiffusion(). */
-  diffusion: 0.01,
+  diffusion: 0.002,
+
+  /** Sand stiffness, Pa. Kept low enough for the explicit sand step to stay stable (see sandWaveCells). */
+  youngsModulus: 5e4,
+  poissonRatio: 0.3,
+  /**
+   * Sand thinner than this carries no internal stress. The paper applies elastoplasticity to cells
+   * "occupied by sand" without a threshold; films far thinner than a grain otherwise get violent
+   * explicit forces and run away at the speed limit.
+   */
+  stressDepth: 0.001,
+  /** c_f: friction between grains in the Drucker-Prager yield condition (paper §3.3.2). */
+  internalFriction: 0.3,
+  /** Cohesion c_c(φ) in Pa: c0 dry, rising to c1 at φ1 and c2 at φ2, gone at φ3 (paper §3.3.3, Figure 3). */
+  cohesion0: 200,
+  cohesion1: 3000,
+  cohesion2: 4000,
+  phi1: 0.2,
+  phi2: 0.25,
+  phi3: 0.33,
 
   /** Water or sand added per step while the mouse is held, in cubic metres. */
   pourPerStep: 0.02,
   /** Radius of the pour, in cells. */
   pourRadius: 8,
 };
+
+export type Params = typeof params;
 
 /** Time per substep in seconds. */
 export function substepSeconds(): number {
@@ -46,4 +69,21 @@ export function maxSpeed(): number {
 /** Above this, the explicit seepage step of paper §4.1.1 creates water from nothing. */
 export function maxDiffusion(): number {
   return (0.25 * params.cellSize ** 2) / substepSeconds();
+}
+
+export function sandSubstepSeconds(): number {
+  return substepSeconds() / params.sandSubsteps;
+}
+
+/** Lamé parameters of the sand: shear modulus μ and λ. */
+export function lame(): { shear: number; lambda: number } {
+  const E = params.youngsModulus;
+  const nu = params.poissonRatio;
+  return { shear: E / (2 * (1 + nu)), lambda: (E * nu) / ((1 + nu) * (1 - 2 * nu)) };
+}
+
+/** Cells an elastic wave in the sand crosses per sand substep. Above about 0.7 the sand step blows up. */
+export function sandWaveCells(): number {
+  const { shear, lambda } = lame();
+  return (Math.sqrt((2 * shear + lambda) / params.sandDensity) * sandSubstepSeconds()) / params.cellSize;
 }

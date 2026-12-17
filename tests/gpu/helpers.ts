@@ -7,6 +7,10 @@ export async function setup(page: Page) {
     const { initGPU } = await import('/src/gpu/device.ts');
     const { Simulator } = await import('/src/sim/simulator.ts');
     const paramsModule = await import('/src/sim/params.ts');
+    const { packUniforms } = await import('/src/sim/simulator.ts');
+    const { piles } = await import('/src/scenes/piles.ts');
+    const common = (await import('/src/sim/shaders/common.wgsl?raw')).default;
+    const plasticity = (await import('/src/sim/shaders/plasticity.wgsl?raw')).default;
     const device = await initGPU();
     const n = paramsModule.params.grid;
     Object.assign(window, {
@@ -29,6 +33,34 @@ export async function setup(page: Page) {
         let x = 0, y = 0, total = 0;
         h.forEach((d, i) => { x += d * (i % n); y += d * Math.floor(i / n); total += d; });
         return { x: x / total, y: y / total };
+      },
+      piles,
+      /**
+       * Runs \`fn probe(input: vec4f) -> vec4f\` (WGSL, written by the test) on each input, with the
+       * simulation's own shared shader code and parameters available.
+       */
+      async probe(fn: string, inputs: number[][]) {
+        const code = common + plasticity + fn + `
+          @group(0) @binding(1) var<storage, read_write> data: array<vec4f>;
+          @compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) { _ = P.n; data[id.x] = probe(data[id.x]); }`;
+        const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }) } });
+        const uniforms = device.createBuffer({ size: 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        device.queue.writeBuffer(uniforms, 0, packUniforms(1 / 360));
+        const data = device.createBuffer({ size: inputs.length * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+        device.queue.writeBuffer(data, 0, new Float32Array(inputs.flat()));
+        const read = device.createBuffer({ size: inputs.length * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const encoder = device.createCommandEncoder();
+        const pass = encoder.beginComputePass();
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
+          { binding: 0, resource: { buffer: uniforms } }, { binding: 1, resource: { buffer: data } }] }));
+        pass.dispatchWorkgroups(inputs.length);
+        pass.end();
+        encoder.copyBufferToBuffer(data, 0, read, 0, read.size);
+        device.queue.submit([encoder.finish()]);
+        await read.mapAsync(GPUMapMode.READ);
+        const out = Array.from(new Float32Array(read.getMappedRange()));
+        return inputs.map((_, i) => out.slice(i * 4, i * 4 + 4));
       },
       /** Volume of a height field in cubic metres. */
       volume(h: Float32Array) {

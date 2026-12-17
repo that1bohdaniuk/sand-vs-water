@@ -5,19 +5,26 @@ import { initGPU } from './gpu/device';
 import { stepsFor } from './loop';
 import { pick } from './render/camera';
 import { createRenderer } from './render/renderer';
-import { slope, slopeHeight } from './scenes/slope';
+import { figure4 } from './scenes/piles';
+import { slope } from './scenes/slope';
 import { params } from './sim/params';
-import { Simulator } from './sim/simulator';
+import { Simulator, type Scene } from './sim/simulator';
+
+const scenes: Scene[] = [slope, figure4];
 
 async function main() {
   const device = await initGPU();
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   const simulator = new Simulator(device);
-  simulator.load(slope);
+  let scene = slope;
+  simulator.load(scene);
   const render = createRenderer(device, canvas, simulator.fields);
-  const pouringAt = trackPointer(canvas);
-  const panel = createPanel(document.getElementById('panel')!, () => simulator.load(slope));
-  const timer = new PassTimer(device, ['simulation', 'render'] as const);
+  const pouringAt = trackPointer(canvas, () => scene);
+  const panel = createPanel(document.getElementById('panel')!, scenes.map((s) => s.name), (name) => {
+    scene = scenes.find((s) => s.name === name) ?? scene;
+    simulator.load(scene);
+  });
+  const timer = new PassTimer(device);
   const overlay = createOverlay(document.getElementById('overlay')!);
 
   let last = performance.now();
@@ -32,27 +39,28 @@ async function main() {
       const at = pouringAt();
       if (at && panel.brush === 'sand') simulator.addSand(at[0], at[1], params.pourRadius, params.pourPerStep);
       if (at && panel.brush === 'water') simulator.addWater(at[0], at[1], params.pourRadius, params.pourPerStep);
-      simulator.step(timer.writes('simulation'));
+      simulator.step(timer.writes);
     }
 
     render(timer.writes('render'));
 
     timer.collect();
-    overlay(now, timer.ms, timer.supported);
+    overlay(now, () => timer.takeAverages(), timer.supported);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 }
 
 /** Returns the sandbox position under the held mouse button, or null. */
-function trackPointer(canvas: HTMLCanvasElement) {
+function trackPointer(canvas: HTMLCanvasElement, scene: () => Scene) {
   let at: [number, number] | null = null;
   const update = (event: PointerEvent) => {
     const box = canvas.getBoundingClientRect();
     const sx = ((event.clientX - box.left) / box.width) * 2 - 1;
     const sy = 1 - ((event.clientY - box.top) / box.height) * 2;
     // Mesh vertices sit at cell centres, half a cell in from the cell's corner.
-    at = event.buttons & 1 ? pick(sx, sy, (x, y) => slopeHeight(x - 0.5, y - 0.5)) : null;
+    const ground = scene().terrain ?? (() => 0);
+    at = event.buttons & 1 ? pick(sx, sy, (x, y) => ground(x - 0.5, y - 0.5)) : null;
   };
   canvas.addEventListener('pointerdown', (event) => {
     canvas.setPointerCapture(event.pointerId);

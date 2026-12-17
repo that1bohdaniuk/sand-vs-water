@@ -10,6 +10,16 @@ struct Params {
   diffusion: f32,
   waterDensity: f32,
   sandDensity: f32,
+  internalFriction: f32,
+  cohesion0: f32,
+  cohesion1: f32,
+  cohesion2: f32,
+  phi1: f32,
+  phi2: f32,
+  phi3: f32,
+  shear: f32,
+  lambda: f32,
+  stressDepth: f32,
 }
 
 @group(0) @binding(0) var<uniform> P: Params;

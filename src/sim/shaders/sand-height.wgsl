@@ -1,0 +1,48 @@
+// Integrate sand height (paper §4.2.1, Eq. 7) and carry the deformation with it: h·θ and h·P are
+// advected with the same conservative upwind scheme (paper §4.2.2), then divided by the new height.
+@group(0) @binding(1) var<storage, read> hs: array<f32>;
+@group(0) @binding(2) var<storage, read> vel: array<vec2f>;
+@group(0) @binding(3) var<storage, read> deform: array<vec4f>;
+@group(0) @binding(4) var<storage, read_write> hsOut: array<f32>;
+@group(0) @binding(5) var<storage, read_write> deformOut: array<vec4f>;
+
+// Height and height-weighted deformation crossing a face, taken source the upwind cell.
+struct Carried {
+  height: f32,
+  deformation: vec4f,
+}
+
+fn crossing(a: u32, b: u32, speed: f32) -> Carried {
+  let source = select(b, a, speed > 0.0);
+  var c: Carried;
+  c.height = speed * hs[source];
+  c.deformation = c.height * deform[source];
+  return c;
+}
+
+fn east(x: i32, y: i32) -> Carried {
+  if (x < 0 || x >= last()) { return Carried(0.0, vec4f(0.0)); }
+  return crossing(index(x, y), index(x + 1, y), vel[index(x, y)].x);
+}
+
+fn south(x: i32, y: i32) -> Carried {
+  if (y < 0 || y >= last()) { return Carried(0.0, vec4f(0.0)); }
+  return crossing(index(x, y), index(x, y + 1), vel[index(x, y)].y);
+}
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= P.n || id.y >= P.n) { return; }
+  let x = i32(id.x);
+  let y = i32(id.y);
+  let i = index(x, y);
+  let e = east(x, y);
+  let w = east(x - 1, y);
+  let s = south(x, y);
+  let nth = south(x, y - 1);
+  let k = P.dt / P.dx;
+  let height = hs[i] - k * (e.height - w.height + s.height - nth.height);
+  let carried = hs[i] * deform[i] - k * (e.deformation - w.deformation + s.deformation - nth.deformation);
+  hsOut[i] = max(height, 0.0);
+  deformOut[i] = select(UNDEFORMED, carried / height, height > P.dryDepth);
+}

@@ -94,8 +94,9 @@ test('a stronger sand-water exchange lets flowing water push loose sand farther'
     }
     return { none: await push(0), strong: await push(1e5) };
   `);
-  // Without drag, the water's weight still nudges the sand a few cells. Drag must clearly dominate.
-  expect(r.strong).toBeGreaterThan(r.none + 30);
+  // Without drag, the water's weight still nudges the sand a few cells. Drag must clearly dominate:
+  // with drag switched off on the sand side the gap is under 1 cell, with it about 29 cells.
+  expect(r.strong).toBeGreaterThan(r.none + 20);
 });
 
 test('deep pure water standing on sand squeezes the sand out from under it', async ({ page }) => {
