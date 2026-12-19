@@ -85,29 +85,11 @@ export function createSound(hands: number) {
     source.start(now, Math.random() * 1.2, 0.7);
   };
 
-  /** A breach somewhere: two short high beeps. */
-  const warn = () => {
-    if (!context || !master) return;
-    const now = context.currentTime;
-    for (const start of [0, 0.18]) {
-      const tone = context.createOscillator();
-      tone.type = 'triangle';
-      tone.frequency.value = 1320;
-      const gain = context.createGain();
-      gain.gain.setValueAtTime(0.0001, now + start);
-      gain.gain.exponentialRampToValueAtTime(0.35, now + start + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + start + 0.12);
-      tone.connect(gain).connect(master);
-      tone.start(now + start);
-      tone.stop(now + start + 0.13);
-    }
-  };
-
   /** M mutes and unmutes. */
   const toggleMute = () => {
     muted = !muted;
     return muted;
   };
 
-  return { start, play, splash, warn, toggleMute };
+  return { start, play, splash, toggleMute };
 }

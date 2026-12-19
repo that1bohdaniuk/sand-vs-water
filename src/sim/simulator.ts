@@ -2,7 +2,6 @@ import { createFields, locate, type FieldName, type Fields, type PairName } from
 import { gameplay, lame, maxDiffusion, maxSpeed, params, sandSubstepSeconds, substepSeconds, type Params } from './params';
 import type { Action } from '../game/gesture';
 import type { Team } from '../game/hand';
-import breachCode from './shaders/breach.wgsl?raw';
 import brushCode from './shaders/brush.wgsl?raw';
 import activeTilesCode from './shaders/active-tiles.wgsl?raw';
 import activityCode from './shaders/activity.wgsl?raw';
@@ -191,14 +190,6 @@ export class Simulator {
   /** Balls in the air, by the hand that threw them; each lands when its steps run out. */
   private airborne: ({ team: Team; action: Action; landing: Vec2; steps: number; left: number } | undefined)[] = [];
   private phase = 0;
-  /** Steps since the scene loaded, for the breach alerts' memory. */
-  private steps = 0;
-  private readonly breachPipeline: GPUComputePipeline;
-  private readonly breachClock: GPUBuffer;
-  /** Per tile: the step it was last wet through (breach.wgsl's lastSeen), and whether it alerted since the last read. */
-  private readonly breachSeen: GPUBuffer;
-  private readonly breachFlags: GPUBuffer;
-  private readingBreaches = false;
   private inlet?: Inlet;
   private drain = false;
 
@@ -310,12 +301,6 @@ export class Simulator {
       })))];
     })) as Record<BrushEntry, GPUBindGroup[][]>;
 
-    const tileCount = (this.width / 8) * (this.height / 8);
-    this.breachPipeline = pipeline(breachCode);
-    this.breachClock = uniform(16);
-    this.breachSeen = device.createBuffer({ size: 4 * tileCount, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.breachFlags = device.createBuffer({ size: 4 * tileCount, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
-
     this.pourPipeline = device.createComputePipeline({
       layout: 'auto',
       compute: { module: device.createShaderModule({ code: pourCode }) },
@@ -345,10 +330,6 @@ export class Simulator {
     queue.writeBuffer(this.loadBuffer, 0, new Uint32Array(4 * loadSlots));
     this.pending = [];
     this.airborne = [];
-    this.steps = 0;
-    const tileCount = (width / 8) * (height / 8);
-    queue.writeBuffer(this.breachSeen, 0, new Uint32Array(tileCount).fill(0xffffffff));
-    queue.writeBuffer(this.breachFlags, 0, new Uint32Array(tileCount));
     queue.writeBuffer(this.fields.H, 0, grid(scene.terrain));
     queue.writeBuffer(this.current('hs'), 0, grid(scene.sand));
     queue.writeBuffer(this.current('hw'), 0, grid(scene.water));
@@ -458,61 +439,11 @@ export class Simulator {
     });
     queue.submit([encoder.finish()]);
     this.phase = 1 - this.phase;
-    this.steps++;
   }
 
   /** Sets how fast the scene's source pours, m³/s (the flood's rising pressure). No source, no change. */
   setInletRate(rate: number): void {
     if (this.inlet) this.inlet = { ...this.inlet, rate };
-  }
-
-  /**
-   * Where a breach may be starting, metres (tile centres): tiles where sand soaked past φ3 meets
-   * pure water that had none in the last `gameplay.breachWindow` seconds. Each such tile is
-   * reported once. A small pass over the tiles and a readback of one flag per tile; call it a few
-   * times a second, not every frame. Resolves to [] if a read is still under way.
-   */
-  async breachAlerts(): Promise<Vec2[]> {
-    if (this.readingBreaches) return [];
-    this.readingBreaches = true;
-    const { device } = this;
-    const tilesX = this.width / 8;
-    const window = Math.max(1, Math.round(gameplay.breachWindow / (params.stepMs / 1000)));
-    device.queue.writeBuffer(this.waterUniforms, 0, packUniforms(substepSeconds(), this.width, this.height));
-    device.queue.writeBuffer(this.breachClock, 0, new Uint32Array([this.steps, window, 0, 0]));
-    const group = device.createBindGroup({
-      layout: this.breachPipeline.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: this.waterUniforms } },
-        { binding: 1, resource: { buffer: this.current('hs') } },
-        { binding: 2, resource: { buffer: this.current('hwMixed') } },
-        { binding: 3, resource: { buffer: this.current('hw') } },
-        { binding: 4, resource: { buffer: this.breachSeen } },
-        { binding: 5, resource: { buffer: this.breachFlags } },
-        { binding: 6, resource: { buffer: this.breachClock } },
-      ],
-    });
-    const staging = device.createBuffer({ size: this.breachFlags.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-    const encoder = device.createCommandEncoder();
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(this.breachPipeline);
-    pass.setBindGroup(0, group);
-    pass.dispatchWorkgroups(Math.ceil(tilesX / 8), Math.ceil(this.height / 64));
-    pass.end();
-    encoder.copyBufferToBuffer(this.breachFlags, 0, staging, 0, staging.size);
-    encoder.clearBuffer(this.breachFlags);
-    device.queue.submit([encoder.finish()]);
-    try {
-      await staging.mapAsync(GPUMapMode.READ);
-      const flags = new Uint32Array(staging.getMappedRange());
-      const tile = 8 * params.cellSize;
-      const out: Vec2[] = [];
-      flags.forEach((f, t) => { if (f) out.push({ x: ((t % tilesX) + 0.5) * tile, y: (Math.floor(t / tilesX) + 0.5) * tile }); });
-      return out;
-    } finally {
-      staging.destroy();
-      this.readingBreaches = false;
-    }
   }
 
   /** Litres of water that have left through the open far edge since the scene loaded. Small and async. */

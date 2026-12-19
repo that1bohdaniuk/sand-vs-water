@@ -7,7 +7,7 @@ test('every simulation shader compiles without errors or warnings', async ({ pag
     const device = await initGPU();
     const common = (await import('/src/sim/shaders/common.wgsl?raw')).default;
     const names = ['height', 'velocity', 'diffuse', 'split-velocity', 'split-height', 'exchange', 'friction',
-      'extrapolate', 'sand-height', 'project-stress', 'internal-force', 'deform', 'activity', 'active-tiles', 'breach'];
+      'extrapolate', 'sand-height', 'project-stress', 'internal-force', 'deform', 'activity', 'active-tiles'];
     const found: string[] = [];
     for (const name of names) {
       const code = (await import(`/src/sim/shaders/${name}.wgsl?raw`)).default;

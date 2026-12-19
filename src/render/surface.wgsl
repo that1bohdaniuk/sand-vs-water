@@ -47,12 +47,6 @@ struct View {
   // share of sand and wetness.
   flights: array<vec4f, 4>,
   flightLooks: array<vec4f, 4>,
-  // Breach alerts on the minimap: how many, then each one's x and y in metres and age in seconds.
-  alertCount: u32,
-  _pad7: u32,
-  _pad8: u32,
-  _pad9: u32,
-  alerts: array<vec4f, 8>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -274,14 +268,6 @@ struct Map {
   let across = (abs(at.y - view.viewTop) < line || abs(at.y - view.viewBottom) < line) && inX;
   let along = (abs(at.x - view.viewLeft) < line || abs(at.x - view.viewRight) < line) && inY;
   if (across || along) { colour = mix(colour, vec3f(1.0), 0.7); }
-  // Breach alerts: red rings spreading from the spot, three a second, fading over 3 s.
-  for (var k = 0u; k < min(view.alertCount, 8u); k++) {
-    let alert = view.alerts[k];
-    let d = distance(at, alert.xy);
-    let fade = 1.0 - clamp(alert.z / 3.0, 0.0, 1.0);
-    let ring = 0.3 + 1.4 * fract(alert.z * 1.5);
-    if (abs(d - ring) < 0.14 || d < 0.22) { colour = mix(colour, vec3f(1.0, 0.15, 0.1), 0.9 * fade); }
-  }
   for (var k = 0u; k < view.handCount; k++) {
     let d = distance(at, view.hands[k].xy);
     // The hand you play is outlined in white.

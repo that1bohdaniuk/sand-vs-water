@@ -109,11 +109,6 @@ export const gameplay = {
   basinFreeboard: 0.05,
   sourceRate: 20,
   sourceRateEnd: 40,
-  /**
-   * Breach alerts: a tile whose sand, soaked past φ3, meets pure water alerts once, then not again
-   * until it has gone this many seconds without (Simulator.breachAlerts).
-   */
-  breachWindow: 2,
   /** Top speed of a hand, m/s: a running 10-12 year old. */
   handMaxSpeed: 4.5,
   /** How fast a hand speeds up or slows down, m/s². */
