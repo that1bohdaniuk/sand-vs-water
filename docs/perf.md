@@ -222,8 +222,8 @@ carving, drawing, patting and shoving. **Result: the brushes cost 0.07–0.11 ms
 tools cost. Every other scene measures within a few tenths of a millisecond of the run before.** The last
 scene, four hands with idle tiles skipped, came out at 9.0 ms. But every pass in it slowed by about the
 same factor, about 1.5 times its all-tiles twin with nearly the same tiles, including passes the brushes
-don't touch. That points to the GPU slowing down near the end of the run (power or heat), not to the
-brushes. Run it again on mains power to confirm.
+don't touch. Sasha had switched away from the Chrome window during that scene, so Chrome slowed it down. It
+is not the brushes. Leave the perf window in front for the whole run.
 
 | Scene | Tiles simulated | Wall ms/step | GPU ms/step |
 | --- | --- | --- | --- |
