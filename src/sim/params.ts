@@ -102,11 +102,18 @@ export const gameplay = {
    * The basin at the top end: a sand rim across the strip `basinLength` from the top edge,
    * `rimHeight` above the bed, holding a lake that starts `basinFreeboard` below the rim's crest.
    * A source pours `sourceRate` litres per second into it all round, so left alone it spills.
+   * Through the flood it rises steadily to `sourceRateEnd` at the end, so pressure builds.
    */
   basinLength: 2.5,
   rimHeight: 0.2,
   basinFreeboard: 0.05,
   sourceRate: 20,
+  sourceRateEnd: 40,
+  /**
+   * Breach alerts: a tile whose sand, soaked past φ3, meets pure water alerts once, then not again
+   * until it has gone this many seconds without (Simulator.breachAlerts).
+   */
+  breachWindow: 2,
   /** Top speed of a hand, m/s: a running 10-12 year old. */
   handMaxSpeed: 4.5,
   /** How fast a hand speeds up or slows down, m/s². */

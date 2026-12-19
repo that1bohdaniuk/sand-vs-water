@@ -7,7 +7,9 @@ import code from './surface.wgsl?raw';
 
 /** Most hands drawn (surface.wgsl's View.hands). */
 const maxHands = 4;
-const viewBytes = 688;
+const viewBytes = 832;
+/** Most breach alerts the minimap shows at once (surface.wgsl's View.alerts). */
+const maxAlerts = 8;
 /** Hands' balls, the grains each trickles while pouring, then balls in flight (surface.wgsl's ballVertex). */
 const ballInstances = maxHands + maxHands * 12 + maxHands;
 
@@ -18,7 +20,10 @@ export type FlyingBall = { from: Vec2; landing: Vec2; progress: number; ball: Ba
  * What the hands show besides their rings: each hand's ball, the ghost ridge, balls in flight,
  * and the time (seconds) for the trickle.
  */
-export type Feel = { balls: Ball[]; ghost: GhostShape | null; flights: FlyingBall[]; time: number };
+export type Feel = { balls: Ball[]; ghost: GhostShape | null; flights: FlyingBall[]; time: number; alerts?: Alert[] };
+
+/** A breach alert on the minimap: where (metres) and how long ago it came, seconds. */
+export type Alert = { at: Vec2; age: number };
 
 /** How high a thrown ball's arc rises above the ground at its middle, metres. */
 export const arcHeight = (distance: number) => 0.2 + 0.25 * distance;
@@ -92,6 +97,9 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
       ]);
       new Float32Array(data, 624 + 16 * k, 2).set([f.ball.sandShare, f.ball.wetness]);
     });
+    const alerts = (feel.alerts ?? []).slice(-maxAlerts);
+    new Uint32Array(data, 688, 1)[0] = alerts.length;
+    alerts.forEach((a, k) => new Float32Array(data, 704 + 16 * k, 3).set([a.at.x, a.at.y, a.age]));
     device.queue.writeBuffer(uniforms, 0, data);
   };
 

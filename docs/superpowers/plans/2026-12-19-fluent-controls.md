@@ -106,8 +106,8 @@
 
 **Produces:** source rate as a function of flood time; `breachAlerts(): Promise<Vec2[]>` from a small GPU pass over tiles.
 
-- [ ] Write failing tests: source rate is 20 L/s when the flood starts, 30 at half time, 40 at the end, and unchanged during the build phase; a wall soaked past φ3 next to pure water raises exactly one alert for its tile, and the same tile does not alert again within 2 s; a dry wall raises none.
-- [ ] Implement the ramp and the alert pass (read back the small per-tile flag buffer about every 10 frames, async). On the minimap, pulse the alert spot; play a short warning sound.
+- [x] Write failing tests: source rate is 20 L/s when the flood starts, 30 at half time, 40 at the end, and unchanged during the build phase; a wall soaked past φ3 next to pure water raises exactly one alert for its tile, and the same tile does not alert again within 2 s; a dry wall raises none.
+- [x] Implement the ramp and the alert pass (read back the small per-tile flag buffer about every 10 frames, async). On the minimap, pulse the alert spot; play a short warning sound.
 - [ ] Play a full round on normal, record simulation ms in `docs/perf.md`. Commit.
 
 **User check:** play a round. The last minute should feel more urgent than the first, and you should notice a breach starting far away from your hand.

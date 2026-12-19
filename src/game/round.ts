@@ -29,6 +29,16 @@ export class Round {
     return this.phase === 'flood';
   }
 
+  /**
+   * Litres per second the source pours now: `sourceRate` through the build and the result, rising
+   * in a straight line through the flood to `sourceRateEnd` at its end.
+   */
+  sourceRate(): number {
+    if (this.phase !== 'flood') return gameplay.sourceRate;
+    const done = Math.min(1, Math.max(0, 1 - this.timeLeft / gameplay.floodTime));
+    return gameplay.sourceRate + (gameplay.sourceRateEnd - gameplay.sourceRate) * done;
+  }
+
   /** Advances the clock by `dt` seconds, with `goalLiters` past the far end so far. */
   update(dt: number, goalLiters: number): void {
     if (this.phase === 'flood' && goalLiters >= gameplay.winLiters) {

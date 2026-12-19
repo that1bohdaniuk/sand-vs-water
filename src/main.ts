@@ -11,7 +11,7 @@ import { Round, type Side } from './game/round';
 import { createSound } from './game/sound';
 import { stepsFor } from './loop';
 import { follow, pointOnPlane } from './render/camera';
-import { createRenderer, type FlyingBall } from './render/renderer';
+import { createRenderer, type Alert, type FlyingBall } from './render/renderer';
 import { dam } from './scenes/dam';
 import { figure4 } from './scenes/piles';
 import { sandbox, type Difficulty } from './scenes/sandbox';
@@ -137,6 +137,8 @@ async function main() {
   const thrown: (Ball | undefined)[] = [];
   let flyingLast = new Map<number, FlyingBall>();
   const empty: Load = { sand: 0, sandWater: 0, water: 0 };
+  /** Breach alerts shown on the minimap, with when they came (ms); kept 3 s. */
+  let alerts: { at: { x: number; y: number }; since: number }[] = [];
   let frames = 0;
   let last = performance.now();
   let pending = 0;
@@ -177,8 +179,21 @@ async function main() {
       if (player.action?.kind === 'throw') gestureShown.lastThrow = { at: now, action: player.action };
       players.forEach((p, k) => { if (p.action?.kind === 'throw') thrown[k] = ballOf(loads[k] ?? empty, p.hand.team); });
       if (playing) round!.update(params.stepMs / 1000, goal());
+      // The source pours harder as the flood goes on.
+      if (round) simulator.setInletRate(round.sourceRate() / 1000);
     }
     follow(view.x, view.y, surfaceAt(view.x, view.y));
+    // Breaches: a small check about every 10 frames, shown during the flood (and in free play).
+    if (frames % 10 === 0) {
+      void simulator.breachAlerts().then((found) => {
+        if (found.length === 0 || (round && round.phase !== 'flood')) return;
+        const at = performance.now();
+        alerts.push(...found.map((f) => ({ at: f, since: at })));
+        sound.warn();
+      });
+    }
+    alerts = alerts.filter((a) => now - a.since < 3000);
+    const shownAlerts: Alert[] = alerts.map((a) => ({ at: a.at, age: (now - a.since) / 1000 }));
 
     // What the hands show and sound like.
     const balls = players.map((p, k) => ballOf(loads[k] ?? empty, p.hand.team, p.action));
@@ -203,7 +218,7 @@ async function main() {
     const shape = ghost.update(player.action, carried, hand.tip);
     players.forEach((p, k) => sound.play(k, soundLevels(allowed(p.hand.team) ? p.action : undefined, balls[k], p.hand.team)));
     render(players.map((p) => p.hand), controlled, timer.writes('render'), {
-      balls, ghost: allowed(hand.team) ? shape : null, flights: [...flying.values()], time: now / 1000,
+      balls, ghost: allowed(hand.team) ? shape : null, flights: [...flying.values()], time: now / 1000, alerts: shownAlerts,
     });
 
     timer.collect();
@@ -244,7 +259,7 @@ function showHud(hud: HTMLElement, round: Round | null, litres: number, players:
     const seconds = Math.ceil(Math.max(0, round.timeLeft));
     const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     const headline = round.phase === 'build' ? `BUILD ${time} · the sand team builds, the water team waits`
-      : round.phase === 'flood' ? `FLOOD ${time} · ${litres.toFixed(1)} of ${gameplay.winLiters} L past the far end`
+      : round.phase === 'flood' ? `FLOOD ${time} · ${litres.toFixed(1)} of ${gameplay.winLiters} L past the far end · source ${Math.round(round.sourceRate())} L/s`
       : `${round.winner === 'water' ? 'WATER' : 'SAND'} TEAM WINS · next round in ${time}, teams swap`;
     lines.push(headline);
     lines.push(`Round ${round.number} (${difficulty}) · side A plays ${round.sides.A}, side B ${round.sides.B} · score A ${round.score.A} : ${round.score.B} B`);

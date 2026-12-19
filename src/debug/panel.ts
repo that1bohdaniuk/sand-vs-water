@@ -34,6 +34,8 @@ const gameplaySliders: Slider<typeof gameplay>[] = [
   { key: 'rimHeight', label: 'Basin rim height m', min: 0.05, max: 0.5, step: 0.01 },
   { key: 'basinFreeboard', label: 'Basin starts below rim m', min: 0, max: 0.3, step: 0.01 },
   { key: 'sourceRate', label: 'Source flow L/s', min: 0, max: 50, step: 0.5 },
+  { key: 'sourceRateEnd', label: 'Source flow at flood end L/s', min: 0, max: 100, step: 0.5 },
+  { key: 'breachWindow', label: 'Breach alert repeat s', min: 0.5, max: 10, step: 0.5 },
   { key: 'handMaxSpeed', label: 'Hand top speed m/s', min: 1, max: 10, step: 0.1 },
   { key: 'handAcceleration', label: 'Hand acceleration m/s²', min: 2, max: 40, step: 0.5 },
   { key: 'tapZone', label: 'Tap zone beyond top m', min: 0, max: 3, step: 0.1 },
