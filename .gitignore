@@ -4,3 +4,5 @@ dist/
 test-results/
 playwright-report/
 .superpowers/
+# The paper the simulation follows, kept locally and not republished: https://doi.org/10.1145/3610548.3618159
+docs/paper.pdf
