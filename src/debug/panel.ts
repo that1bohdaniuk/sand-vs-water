@@ -43,7 +43,7 @@ const gameplaySliders: Slider<typeof gameplay>[] = [
   { key: 'cameraDistance', label: 'Camera distance m', min: 3, max: 25, step: 0.5 },
   { key: 'cameraTilt', label: 'Camera tilt degrees', min: 20, max: 85, step: 1 },
   { key: 'carryRadius', label: 'Carry radius cells', min: 1, max: 8, step: 0.5 },
-  { key: 'pushTime', label: 'Push time per round s', min: 0, max: 30, step: 0.5 },
+  { key: 'armReach', label: 'Arm reach m', min: 0.1, max: 2, step: 0.05 },
   { key: 'sandCarry', label: 'Sand a hand carries L', min: 0.5, max: 20, step: 0.5 },
   { key: 'digRate', label: 'Dig and drop rate L/s', min: 0.5, max: 20, step: 0.5 },
   { key: 'waterCarry', label: 'Water a hand carries L', min: 0.5, max: 30, step: 0.5 },

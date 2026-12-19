@@ -3,7 +3,7 @@ import { createPanel } from './debug/panel';
 import { PassTimer } from './debug/timing';
 import { initGPU, showError } from './gpu/device';
 import { Feedback } from './game/feedback';
-import { Hand, teamTools, type Team } from './game/hand';
+import { Hand, type Team } from './game/hand';
 import { PanCamera } from './game/pan';
 import { advance, type Player } from './game/play';
 import { Round, type Side } from './game/round';
@@ -83,8 +83,7 @@ async function main() {
   };
   const startScreen = createStartScreen(startRound);
 
-  listenForKeys(canvas, {
-    hand: () => players[controlled].hand,
+  listenForKeys({
     next: (step) => {
       controlled = (controlled + step + players.length) % players.length;
       lookAt(players[controlled].hand);
@@ -152,8 +151,8 @@ async function main() {
     const playing = round && startScreen.hidden;
     for (let i = 0; i < steps; i++) {
       view.update(pointer.at, params.stepMs / 1000);
-      // While the button is held, the debug brush pours under the hand.
-      const [x, y] = [hand.pos.x / params.cellSize, hand.pos.y / params.cellSize];
+      // While the button is held, the debug brush pours under the fingertip.
+      const [x, y] = [hand.tip.x / params.cellSize, hand.tip.y / params.cellSize];
       if (pointer.held && y >= 0 && panel.brush === 'sand') simulator.addSand(x, y, params.pourRadius, params.pourPerStep);
       if (pointer.held && y >= 0 && panel.brush === 'water') simulator.addWater(x, y, params.pourRadius, params.pourPerStep);
       advance(simulator, players, 1, () => (wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes }), allowed);
@@ -171,7 +170,7 @@ async function main() {
     const status = [
       `${toolName(hand.tool)} · ${hand.team} hand`,
       hint(hand),
-      `keys 1-${teamTools[hand.team].length}, wheel; Tab hand`,
+      'Tab: next hand',
       `holds  sand ${(1000 * carried.sand).toFixed(1)} L  water ${(1000 * carried.water).toFixed(1)} L`,
     ];
     if (scene.drain) status.push(`past the far end  ${goal().toFixed(1)} L`);
@@ -227,34 +226,25 @@ function hint(hand: Hand): string {
     case 'wet': return 'puddle: scoop; sand: wet';
     case 'fill': return 'hold on the blue tap';
     case 'scoop': return 'hold on water: lift it';
-    case 'push': return `hold + move: ${hand.pushLeft.toFixed(1)} s left`;
+    case 'push': return 'hold + move: push water';
     case 'splash': return 'hold: throw your water';
   }
 }
 
-/**
- * Number keys and the mouse wheel choose the hand's tool (only its team's), Tab takes over the next
- * hand (Shift+Tab the one before), Esc shows or hides the start screen.
- */
-function listenForKeys(canvas: HTMLCanvasElement, on: { hand: () => Hand; next: (step: number) => void; menu: () => void }) {
-  const hand = on.hand;
+/** Tab takes over the next hand (Shift+Tab the one before), Esc shows or hides the start screen. */
+function listenForKeys(on: { next: (step: number) => void; menu: () => void }) {
   window.addEventListener('keydown', (event) => {
     // Keys typed into a text box or a list are theirs. A slider, button or radio in the debug panel
     // keeps the focus after a click, so keys aimed there still play.
     const target = event.target;
     const typing = target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && !['range', 'radio', 'checkbox', 'button'].includes(target.type));
     if (typing) return;
-    if (event.key >= '1' && event.key <= '9') hand().selectTool(Number(event.key));
     if (event.key === 'Tab') {
       event.preventDefault();
       on.next(event.shiftKey ? -1 : 1);
     }
     if (event.key === 'Escape') on.menu();
   });
-  canvas.addEventListener('wheel', (event) => {
-    event.preventDefault();
-    hand().cycleTool(Math.sign(event.deltaY));
-  }, { passive: false });
 }
 
 /**

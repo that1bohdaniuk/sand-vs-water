@@ -6,57 +6,55 @@ export type Vec2 = { x: number; y: number };
 
 export type Team = 'sand' | 'water';
 
-/** The tools each team has, in the order of the number keys. The water hand never touches sand. */
-export const teamTools: Record<Team, readonly Tool[]> = {
-  sand: ['carry', 'shove', 'trench', 'pack', 'wet'],
-  water: ['fill', 'scoop', 'push', 'splash'],
-};
-
 /**
- * A player's floating hand. Each step it chases its target (the pointer) with limited speed and
- * acceleration, slowing down in time to stop on the target. It stays over the sandbox, except that
- * it can go up to `gameplay.tapZone` beyond the top edge, where the tap is.
+ * A player's floating hand: a body and a fingertip. Each step the body chases the pointer with
+ * limited speed and acceleration, slowing down in time to stop on it. The fingertip is where the
+ * hand works: within arm's reach (`gameplay.armReach`) of the body it is the pointer itself, so
+ * fine work feels direct; further out it waits on the reach ring, on the line to the pointer, while
+ * the body runs. Both stay over the sandbox, except that they can go up to `gameplay.tapZone`
+ * beyond the top edge, where the tap is.
  */
 export class Hand {
+  /** The body. The camera follows it. */
   pos: Vec2;
   vel: Vec2 = { x: 0, y: 0 };
-  /** Seconds of Push this hand has left this round (gameplay.pushTime). */
-  pushLeft = gameplay.pushTime;
-  private current: Tool;
+  /** The fingertip, where the hand works. */
+  tip: Vec2;
 
   constructor(readonly team: Team, start: Vec2) {
     this.pos = { ...start };
-    this.current = teamTools[team][0];
+    this.tip = { ...start };
   }
 
-  /** The tool in hand. Only the team's own tools can be chosen; others are ignored. */
+  /**
+   * The old tool this hand uses until the soft brushes replace the tools (fluent controls plan,
+   * Task 3): the sand hand carries sand, the water hand fills at the tap and splashes elsewhere.
+   */
   get tool(): Tool {
-    return this.current;
+    if (this.team === 'sand') return 'carry';
+    return this.tip.y < 0 ? 'fill' : 'splash';
   }
 
-  set tool(tool: Tool) {
-    if (teamTools[this.team].includes(tool)) this.current = tool;
+  /** Moves the body one step towards `pointer`, then puts the fingertip as close to it as the arm reaches. */
+  update(pointer: Vec2, dt: number): void {
+    this.chase(pointer, dt);
+    const reach = gameplay.armReach;
+    let dx = pointer.x - this.pos.x;
+    let dy = pointer.y - this.pos.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > reach) {
+      dx *= reach / dist;
+      dy *= reach / dist;
+      this.tip = { x: this.pos.x + dx, y: this.pos.y + dy };
+    } else {
+      // Exactly the pointer, without rounding through the body.
+      this.tip = { x: pointer.x, y: pointer.y };
+    }
+    const [x, y] = inside(this.tip);
+    this.tip = { x, y };
   }
 
-  /** A new round: Push is rationed per round. */
-  refill(): void {
-    this.pushLeft = gameplay.pushTime;
-  }
-
-  /** Chooses the team's tool number `n` (1 = first); numbers past the team's tools are ignored. */
-  selectTool(n: number): void {
-    const tools = teamTools[this.team];
-    if (n >= 1 && n <= tools.length) this.current = tools[n - 1];
-  }
-
-  /** Moves `step` places along the team's tools, wrapping around (the mouse wheel). */
-  cycleTool(step: number): void {
-    const tools = teamTools[this.team];
-    const at = tools.indexOf(this.current);
-    this.current = tools[(((at + step) % tools.length) + tools.length) % tools.length];
-  }
-
-  update(target: Vec2, dt: number): void {
+  private chase(target: Vec2, dt: number): void {
     const maxSpeed = gameplay.handMaxSpeed;
     const accel = gameplay.handAcceleration;
     const dx = target.x - this.pos.x;
@@ -83,13 +81,18 @@ export class Hand {
 
   /** Stops the hand at the sides, the far end and the far side of the tap zone. */
   private keepInside(): void {
-    const width = params.gridWidth * params.cellSize;
-    const length = params.gridHeight * params.cellSize;
-    const clamp = (v: number, lo: number, hi: number, axis: 'x' | 'y') => {
-      if (v < lo || v > hi) this.vel[axis] = 0;
-      return Math.min(hi, Math.max(lo, v));
-    };
-    this.pos.x = clamp(this.pos.x, 0, width, 'x');
-    this.pos.y = clamp(this.pos.y, -gameplay.tapZone, length, 'y');
+    const [x, y] = inside(this.pos);
+    if (x !== this.pos.x) this.vel.x = 0;
+    if (y !== this.pos.y) this.vel.y = 0;
+    this.pos.x = x;
+    this.pos.y = y;
   }
+}
+
+/** The nearest point to `p` over the sandbox or the tap zone. */
+function inside(p: Vec2): [number, number] {
+  const width = params.gridWidth * params.cellSize;
+  const length = params.gridHeight * params.cellSize;
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  return [clamp(p.x, 0, width), clamp(p.y, -gameplay.tapZone, length)];
 }

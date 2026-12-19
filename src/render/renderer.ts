@@ -7,7 +7,7 @@ import code from './surface.wgsl?raw';
 
 /** Most hands drawn (surface.wgsl's View.hands). */
 const maxHands = 4;
-const viewBytes = 144;
+const viewBytes = 208;
 
 /** Sizes the minimap's canvas to the whole strip and the tap zone, true to scale. */
 function sizeMinimap(minimap: HTMLCanvasElement, width: number, height: number) {
@@ -58,9 +58,10 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     const { top, bottom, left, right } = visibleStretch();
     new Float32Array(data, 56, 5).set([gameplay.tapZone, top, bottom, left, right]);
     // Team: 0 sand, 1 water, plus 2 for the hand the player controls.
-    shown.forEach((h, k) => new Float32Array(data, 80 + 16 * k, 4).set([
-      h.pos.x, h.pos.y, (h.team === 'water' ? 1 : 0) + (k === selected ? 2 : 0), toolRadius(h.tool) * params.cellSize,
-    ]));
+    shown.forEach((h, k) => {
+      new Float32Array(data, 80 + 16 * k, 4).set([h.pos.x, h.pos.y, (h.team === 'water' ? 1 : 0) + (k === selected ? 2 : 0), gameplay.armReach]);
+      new Float32Array(data, 144 + 16 * k, 4).set([h.tip.x, h.tip.y, toolRadius(h.tool) * params.cellSize, 0]);
+    });
     device.queue.writeBuffer(uniforms, 0, data);
   };
 
@@ -90,7 +91,10 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
   });
-  const markerPipeline = pipeline('marker', undefined, 'over');
+  const markerPipeline = pipeline('marker', {
+    color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
+    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+  }, 'over');
   const tapPipeline = pipeline('tap');
   const mapPipeline = pipeline('map', undefined, 'none');
   // The simulator alternates between two buffers per field, so there are two bind groups to choose from.
@@ -127,7 +131,9 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     pass.setPipeline(tapPipeline);
     pass.draw(6);
     pass.setPipeline(markerPipeline);
-    pass.draw(6, Math.min(hands.length, maxHands));
+    // Each hand's fingertip ring, then its reach ring.
+    const shown = Math.min(hands.length, maxHands);
+    if (shown > 0) pass.draw(6, 2 * shown);
     pass.end();
     if (mapContext) {
       const mapPass = encoder.beginRenderPass({

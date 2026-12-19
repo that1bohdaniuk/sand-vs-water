@@ -23,7 +23,7 @@ function success(tool: Tool, code: ReportCode, amount: number, load: Load, hand:
     case 'wet': return code === 'took' ? `Wet: scooped ${litres(load.water)} of ${gameplay.wetScoop} L` : 'Wet: soaking the sand';
     case 'fill': return `Fill: ${litres(load.water)} of ${gameplay.waterCarry} L`;
     case 'scoop': return `Scoop: holding ${litres(load.water)} of ${gameplay.waterCarry} L`;
-    case 'push': return `Push: pushing the water, ${hand.pushLeft.toFixed(1)} s left`;
+    case 'push': return 'Push: pushing the water';
     case 'splash': return `Splash: threw ${litres(amount)} L`;
   }
 }
@@ -74,7 +74,6 @@ export class Feedback {
     if (held) {
       let complaint: string | null = null;
       if (!allowed) complaint = hand.team === 'water' ? 'The water team waits until the flood' : 'The round is over';
-      else if (hand.tool === 'push' && hand.pushLeft <= 1e-9) complaint = 'No Push left this round';
       else if (report && report.tool === hand.tool) complaint = problem(report.tool, report.code);
       const successShowing = this.shown?.ok && now < this.shown.until;
       if (complaint && !successShowing) this.shown = { text: complaint, ok: false, until: now + showFor };

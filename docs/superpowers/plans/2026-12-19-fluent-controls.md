@@ -51,9 +51,9 @@
 
 **Produces:** `Hand.tip: Vec2` and `Hand.update(pointer: Vec2, dt: number)`: the body chases the pointer as now; `tip = body + clamp(pointer - body, reach)`, clipped to the grid. Removes `teamTools`, `selectTool`, `cycleTool`, `pushLeft`.
 
-- [ ] Write failing Vitest tests: with the pointer within 0.6 m of a still body, `tip` equals the pointer exactly; with the pointer 5 m away, `|tip - body| = 0.6` and `tip` lies on the line toward the pointer; the tip never leaves the grid; body speed is still capped at 4.5 m/s.
-- [ ] Implement it. Brushes now act at `tip`, not `pos`. Draw a soft ring at reach around the body and a small marker at the tip. Remove the tool number keys and wheel.
-- [ ] Run tests. Commit.
+- [x] Write failing Vitest tests: with the pointer within 0.6 m of a still body, `tip` equals the pointer exactly; with the pointer 5 m away, `|tip - body| = 0.6` and `tip` lies on the line toward the pointer; the tip never leaves the grid; body speed is still capped at 4.5 m/s.
+- [x] Implement it. Brushes now act at `tip`, not `pos`. Draw a soft ring at reach around the body and a small marker at the tip. Remove the tool number keys and wheel.
+- [x] Run tests. Commit.
 
 **User check:** move the pointer near the hand, the tip follows instantly. Move far away, the body runs and the tip waits at the ring.
 

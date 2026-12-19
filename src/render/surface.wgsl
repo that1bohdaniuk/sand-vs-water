@@ -1,5 +1,6 @@
-// Ground, sand and water as three height meshes with one vertex per cell, a marker under each
-// hand, and a minimap of the whole strip.
+// Ground, sand and water as three height meshes with one vertex per cell, markers for each hand
+// (a soft ring at arm's reach around its body, and a ring the size of its tool at its fingertip),
+// and a minimap of the whole strip.
 struct View {
   eye: vec3f,
   sinE: f32,
@@ -21,9 +22,11 @@ struct View {
   viewLeft: f32,
   viewRight: f32,
   _pad2: f32,
-  // Per hand: x and y in metres, team (0 sand, 1 water, plus 2 for the hand the player controls),
-  // and its tool's reach in metres.
+  // Per hand: the body's x and y in metres, team (0 sand, 1 water, plus 2 for the hand the player
+  // controls), and the arm's reach in metres.
   hands: array<vec4f, 4>,
+  // Per hand: the fingertip's x and y in metres, and its tool's radius in metres.
+  tips: array<vec4f, 4>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -121,9 +124,11 @@ fn surfaceAt(p: vec2f) -> f32 {
 
 struct Marker {
   @builtin(position) position: vec4f,
-  // Position relative to the hand, in marker radii.
+  // Position relative to the marker's centre, in marker radii.
   @location(0) local: vec2f,
   @location(1) @interpolate(flat) team: f32,
+  // 0: the fingertip's ring, 1: the reach ring around the body.
+  @location(2) @interpolate(flat) kind: u32,
 }
 
 fn clip(world: vec3f) -> vec4f {
@@ -133,26 +138,41 @@ fn clip(world: vec3f) -> vec4f {
   return vec4f(r.x / view.tanHalf, up / view.tanHalf, view.far / (view.far - view.near) * (forward - view.near), forward);
 }
 
-// A square lying on the surface under each hand (one instance per hand), drawn as a ring.
-@vertex fn markerVertex(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> Marker {
+// A square lying on the surface, drawn as a ring. Instances 0 to handCount - 1 are the fingertips,
+// the next handCount the reach rings around the bodies. Both lie flat at the surface height under
+// their centre and draw over everything, so they stay visible on slopes.
+@vertex fn markerVertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Marker {
   let corners = array(vec2f(-1, -1), vec2f(1, -1), vec2f(-1, 1), vec2f(-1, 1), vec2f(1, -1), vec2f(1, 1));
+  let kind = i / view.handCount;
+  let k = i % view.handCount;
   let hand = view.hands[k];
+  let tip = view.tips[k];
+  let centre = select(tip.xy, hand.xy, kind == 1u);
+  let radius = select(tip.z, hand.w, kind == 1u);
   let c = corners[v];
-  let at = hand.xy + c * hand.w;
+  let at = centre + c * radius;
   var out: Marker;
-  out.position = clip(vec3f(at.x, surfaceAt(hand.xy) + 0.02, at.y));
+  out.position = clip(vec3f(at.x, surfaceAt(centre) + 0.02, at.y));
   out.local = c;
   out.team = hand.z;
+  out.kind = kind;
   return out;
 }
 
 @fragment fn markerFragment(in: Marker) -> @location(0) vec4f {
   let d = length(in.local);
+  let mine = selected(in.team);
+  if (in.kind == 1u) {
+    // The reach ring: thin and faint, brighter for the hand you play, fading in and out softly.
+    let band = 1.0 - smoothstep(0.0, 0.035, abs(d - 0.965));
+    if (band <= 0.0) { discard; }
+    let colour = mix(teamColour(in.team), vec3f(1.0), 0.5);
+    return vec4f(colour, band * select(0.25, 0.55, mine));
+  }
   if (d > 1.0 || (d < 0.75 && d > 0.2)) { discard; }
   // A dark edge keeps the ring readable on sand and water alike. The hand you play has a white
   // edge; the others are dimmer.
   let edge = d > 0.92 || (d > 0.75 && d < 0.8);
-  let mine = selected(in.team);
   let colour = select(0.55 * teamColour(in.team), teamColour(in.team), mine);
   return vec4f(select(colour, select(vec3f(0.08), vec3f(1.0), mine), edge), 1.0);
 }

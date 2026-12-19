@@ -349,7 +349,6 @@ test('a tool held for 1 s does the same at 30 and 60 frames per second', async (
     for (const fps of [60, 30]) {
       const sim = makeSim({ sand: () => 0.1 });
       const hand = new Hand('sand', { x: 2.6, y: 5 });
-      hand.tool = 'carry';
       const player = { hand, target: { x: 2.6, y: 6 }, held: true };
       for (let f = 0; f < fps; f++) advance(sim, [player], 60 / fps);
       out.push({ hs: await sim.readField('hs'), carried: (await sim.loads)[0].sand });

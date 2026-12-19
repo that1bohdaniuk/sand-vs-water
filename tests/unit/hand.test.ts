@@ -96,3 +96,68 @@ describe('Hand', () => {
     expect(hand.vel).toEqual({ x: 0, y: 0 });
   });
 });
+
+describe('fingertip', () => {
+  const reach = () => gameplay.armReach;
+
+  it('reaches 0.6 m from the body', () => {
+    expect(gameplay.armReach).toBe(0.6);
+  });
+
+  it('is the pointer exactly when the pointer is within reach of a still body', () => {
+    for (const pointer of [{ x: 2, y: 5 }, { x: 2.3, y: 5.2 }, { x: 1.6, y: 4.7 }, { x: 2, y: 5.59 }]) {
+      const hand = new Hand('sand', { x: 2, y: 5 });
+      hand.update(pointer, dt);
+      expect(hand.tip).toEqual(pointer);
+      // And it keeps following, step after step, while the body settles.
+      for (let k = 0; k < 30; k++) {
+        hand.update(pointer, dt);
+        expect(hand.tip).toEqual(pointer);
+      }
+    }
+  });
+
+  it('waits at the reach ring on the line towards a far pointer while the body runs', () => {
+    const hand = new Hand('sand', { x: 2, y: 5 });
+    const pointer = { x: 5, y: 9 }; // 5 m away
+    for (let k = 0; k < 20; k++) {
+      hand.update(pointer, dt);
+      const ax = hand.tip.x - hand.pos.x;
+      const ay = hand.tip.y - hand.pos.y;
+      expect(Math.hypot(ax, ay)).toBeCloseTo(reach(), 9);
+      // Parallel to the line from the body to the pointer, and pointing at it.
+      const bx = pointer.x - hand.pos.x;
+      const by = pointer.y - hand.pos.y;
+      expect(Math.abs(ax * by - ay * bx)).toBeLessThan(1e-9);
+      expect(ax * bx + ay * by).toBeGreaterThan(0);
+    }
+  });
+
+  it('never leaves the sandbox or the tap zone, even with the pointer far outside', () => {
+    const hand = new Hand('water', { x: 0.2, y: 0.2 });
+    for (const pointer of [{ x: -5, y: 3 }, { x: 3, y: -5 }, { x: 40, y: 3 }, { x: 3, y: 80 }, { x: -3, y: -3 }]) {
+      for (let k = 0; k < 900; k++) {
+        hand.update(pointer, dt);
+        expect(hand.tip.x).toBeGreaterThanOrEqual(0);
+        expect(hand.tip.x).toBeLessThanOrEqual(width);
+        expect(hand.tip.y).toBeGreaterThanOrEqual(-gameplay.tapZone);
+        expect(hand.tip.y).toBeLessThanOrEqual(length);
+      }
+    }
+  });
+
+  it('still caps the body at 4.5 m/s while the tip leads', () => {
+    const hand = new Hand('sand', { x: 1, y: 1 });
+    let fastest = 0;
+    for (let k = 0; k < 600; k++) {
+      hand.update({ x: 5, y: 28 }, dt);
+      fastest = Math.max(fastest, speed(hand));
+    }
+    expect(fastest).toBeLessThanOrEqual(4.5 + 1e-9);
+  });
+
+  it('starts on the body', () => {
+    const hand = new Hand('sand', { x: 2, y: 3 });
+    expect(hand.tip).toEqual({ x: 2, y: 3 });
+  });
+});

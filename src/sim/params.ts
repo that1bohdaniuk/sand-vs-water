@@ -111,6 +111,8 @@ export const gameplay = {
   handMaxSpeed: 4.5,
   /** How fast a hand speeds up or slows down, m/s². */
   handAcceleration: 15,
+  /** How far the fingertip reaches from the hand's body, metres. Within it the tip is the pointer. */
+  armReach: 0.6,
   /** How far beyond the top edge a hand can go, metres: the tap is there. */
   tapZone: 1,
   /** Radius of the area a hand's tool works on, in cells. */
@@ -123,8 +125,6 @@ export const gameplay = {
   winLiters: 50,
   /** Seconds the result shows before the teams swap and the next round starts. */
   resultTime: 6,
-  /** Seconds of Push each hand gets per round: it can breach big dams, so it is rationed. */
-  pushTime: 5,
   /** Sand a hand can carry, litres, and how fast Carry digs and drops it, litres per second. */
   sandCarry: 30,
   digRate: 30,

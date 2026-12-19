@@ -7,7 +7,7 @@ export type Player = { hand: Hand; target: Vec2; held: boolean };
 
 /**
  * Runs `steps` simulation steps. In each, every hand moves towards its target and uses its tool
- * once (hand k is the simulator's hand k), then the sandbox steps. Tools act per step, never per
+ * once at its fingertip (hand k is the simulator's hand k), then the sandbox steps. Tools act per step, never per
  * frame, so a slow frame that runs two steps does exactly what two fast frames do.
  */
 export function advance(
@@ -21,15 +21,11 @@ export function advance(
   const dt = params.stepMs / 1000;
   for (let s = 0; s < steps; s++) {
     players.forEach(({ hand, target, held }, k) => {
+      const before = hand.tip;
       hand.update(target, dt);
-      // Push is rationed: holding it uses up the hand's Push time, and when that is gone it does nothing.
-      let using = held && allowed(hand.team);
-      if (using && hand.tool === 'push') {
-        // Rounding leaves a hair of time after the last full step: that counts as used up.
-        using = hand.pushLeft > 1e-9;
-        hand.pushLeft = Math.max(0, hand.pushLeft - dt);
-      }
-      simulator.applyTool(k, hand.tool, hand.pos, hand.vel, using);
+      // The tool works where the fingertip is, moving the way the fingertip moved this step.
+      const moved = { x: (hand.tip.x - before.x) / dt, y: (hand.tip.y - before.y) / dt };
+      simulator.applyTool(k, hand.tool, hand.tip, moved, held && allowed(hand.team));
     });
     simulator.step(timing?.());
   }
