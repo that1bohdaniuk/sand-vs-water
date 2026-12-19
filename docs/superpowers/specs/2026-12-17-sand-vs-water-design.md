@@ -1,6 +1,6 @@
 # Sand vs Water: game design
 
-Approved 2026-12-17.
+Approved 2026-12-17. Gameplay section revised and approved 2026-12-17.
 
 ## Why
 
@@ -19,21 +19,33 @@ We're recreating a game played in a sandbox after rain: one team carries water u
 
 ## How a round plays
 
-Sand team fortifies first, then water is released and both teams act live. All numbers are starting values to tune in playtests.
+The sandbox is a 5 × 30 m strip of damp sand, as after rain, with a tap off the top end. Each player is a floating hand. Sand team holds the water back with the sand that is already there; water team carries water from the tap and steers it down. All numbers are starting values to tune in playtests.
 
-1. **Build, 60 s.** Sand team shapes dams, walls and channels. Water team watches and plans.
-2. **Flood, 180 s.** Water team runs to a tap, fills a bottle, runs back and pours. Sand team repairs, reinforces and digs.
-3. **Result.** Water team wins if the target volume crosses the goal line at the bottom of the slope. Otherwise sand team wins. Teams then swap sides.
+1. **Build, 60 s.** Sand team shapes dams, spillways and lakes. Water team plans.
+2. **Flood, 180 s.** Water team brings water from the tap and attacks. Sand team patches, digs and falls back.
+3. **Result.** Water team wins if 50 liters cross the far end. Otherwise sand team wins. Teams then swap sides.
 
-| Action | Who | Rule |
-| --- | --- | --- |
-| Dig | Both | Removes sand into your hands, up to a carry limit |
-| Dump | Both | Drops carried sand where you stand |
-| Pack | Sand team | Raises the cohesion of a patch of sand, takes about 1 s |
-| Fill | Water team | Stand at the tap. Holding longer fills more, 3 s for a full bottle |
-| Pour | Water team | Empties the bottle where you aim. You can stop early and keep the rest |
+**The hand.** Your mouse pointer is where you want to go. The hand is a physics object that chases it at about 4.5 m/s, the running speed of a 10–12 year old, with limited acceleration, so crossing the sandbox takes about 7 s. The camera follows your hand, with a minimap of the whole sandbox along the edge.
 
-There are no scripted strategies. A relief channel works because water takes the easier path, and a dam breaks because water overtops it or erodes a notch.
+| Tool | Team | What it does | Why you would pick it |
+| --- | --- | --- | --- |
+| Carry | Sand | Dig a handful, move, drop it | The only way to move sand far; slow and small |
+| Shove | Sand | Bulldoze sand along the ground | Fast and in bulk, but only nearby and messy |
+| Trench | Sand | Drag a line; sand piles up on both sides | A channel and its banks in one stroke |
+| Pack | Sand | Press a patch to raise its cohesion | Same sand, much harder to erode |
+| Wet | Sand | Splash a scoop of water from a puddle | A little water makes sand sticky; too much collapses it |
+| Fill | Water | Hold the hand at the tap | The only source of new water |
+| Scoop | Water | Lift water from any puddle and carry it | Reuse water that broke through the first dam |
+| Push | Water | Drag through water to shove it | Steer a stream into a weak spot |
+| Splash | Water | Throw carried water at a spot | Soak one patch of a wall until it gives |
+
+**Rules that make strategy matter**
+
+- Sand is never created. Every wall leaves a hole somewhere, and digging near your own dam weakens it.
+- The water hand cannot touch sand. Water breaks sand only through the physics.
+- Saturation shows as darker sand, so the sand team can read where a wall is about to fail.
+- One hand cannot cover 30 m, so each team has to split up and choose what to defend or attack.
+- The slope is a difficulty setting: easy 10 cm, normal 30 cm, hard 60 cm of drop over 30 m.
 
 ## Approaches
 
@@ -46,7 +58,7 @@ One player's browser hosts the match and runs the only real simulation. Friends 
 **Simulation**
 
 - The baseline is the full model from the paper. Any simplification is made later, against measurements from this version.
-- Height fields on a 256×256 grid in WGSL compute shaders: ground, sand, free water, water inside sand.
+- Height fields on a 104 × 600 grid of 5 cm cells (5.2 × 30 m) in WGSL compute shaders: ground, sand, free water, water inside sand.
 - The paper's terrain is static. Here the diggable layer is sand, deep enough to cut channels into.
 - Water uses the two-layer shallow water equations (§3.2).
 - Sand uses the shallow sand equations with external friction, Drucker-Prager elastoplastic internal force and saturation-dependent cohesion (§3.3).
