@@ -75,7 +75,7 @@
 
 **Produces:** `Simulator.apply(hand: number, team: Team, action: Action)` replacing `applyTool`; brush shaders replacing `tool-*.wgsl`. `loads` keeps sand, water inside sand, and water per hand.
 
-- [ ] Write failing tests (Playwright, on the GPU):
+- [x] Write failing tests (Playwright, on the GPU):
   - every action conserves sand in the grid plus in hands within 1e-6, and water within 1e-6, except pour at the tap (water team grab in the tap zone creates water at 25 L/s × strength)
   - brushes have a soft edge: after a grab, the dug depth at 90% of the radius is less than a quarter of the depth at the centre
   - `carve` along a 2 m stroke done in 4 steps leaves a continuous channel: every cell on the line got deeper; spoil fills the ball first, then lands on 3-cell banks on both sides
@@ -86,7 +86,7 @@
   - water hand actions leave `hs`, deformation and `packBonus` identical
   - carving through a sand wall leaves a gap water flows through; drawing sand across a running channel stops the flow below it
   - the same 1 s of holding gives the same result at 30 and 60 fps
-- [ ] Implement with one shared falloff function (smoothstep from 40% of the radius) and capsule brushes for segments (`from` → `to`). The water team's `grab` takes only pure water; the sand team's `grab` takes sand, or water when the tip is over water with no sand.
+- [x] Implement with one shared falloff function (smoothstep from 40% of the radius) and capsule brushes for segments (`from` → `to`). The water team's `grab` takes only pure water; the sand team's `grab` takes sand, or water when the tip is over water with no sand.
 - [ ] Delete the old tools and their tests. Re-measure the busiest scene with four hands working, append to `docs/perf.md`. Commit.
 
 **User check:** in the build phase, draw a curved dam in one stroke, carve a spillway beside it, pat the crest flat.

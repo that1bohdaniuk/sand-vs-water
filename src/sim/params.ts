@@ -124,31 +124,33 @@ export const gameplay = {
   flickWindow: 0.1,
   /** How far beyond the top edge a hand can go, metres: the tap is there. */
   tapZone: 1,
-  /** Radius of the area a hand's tool works on, in cells. */
-  toolRadius: 6,
-  /** Radius Carry digs and drops in, cells: a handful, so it makes a pit and a pile you can see. */
-  carryRadius: 5,
+  /** Radius of a hand's brush, cells, and where its soft edge starts (share of the radius). */
+  brushRadius: 6,
+  brushFalloff: 0.4,
   /** The round: sand builds, then water floods; water wins with this many litres past the far end. */
   buildTime: 60,
   floodTime: 180,
   winLiters: 50,
   /** Seconds the result shows before the teams swap and the next round starts. */
   resultTime: 6,
-  /** Sand a hand can carry, litres, and how fast Carry digs and drops it, litres per second. */
+  /** Sand a hand holds, litres, and how fast it grabs, pours and carves sand at full strength, L/s. */
   sandCarry: 30,
-  digRate: 30,
-  /** Water a water hand can carry, litres, and how fast it fills, scoops and wets, litres per second. */
+  sandRate: 30,
+  /** Water a water hand holds, and the sand team's hand, litres; how fast hands take and pour water, L/s. */
   waterCarry: 50,
-  fillRate: 25,
-  /** Water the sand team's Wet tool scoops at a time, litres. */
-  wetScoop: 0.5,
-  /** Trench: how fast it digs, metres of depth per second, the channel's half width and each bank's width, cells. */
-  trenchRate: 0.2,
-  trenchHalfWidth: 1.5,
-  trenchBankWidth: 3,
-  /** Extra cohesion Pack gives a patch, Pa, and how long a press takes to give all of it, seconds. */
+  sandTeamWater: 5,
+  waterRate: 25,
+  /** Draw: width of the ridge it builds, cells. Carve: width of the bank on each side of the channel, cells. */
+  ridgeWidth: 8,
+  bankWidth: 3,
+  /** Pat: share of the gap to the target height closed per second at full strength. */
+  patRate: 4,
+  /** Extra cohesion pat gives the sand, Pa, and how long a press at full strength takes to give all of it, s. */
   packBonus: 3000,
   packTime: 0.5,
+  /** Throw: how far the ball lands at full strength, metres, and how long it flies, seconds (sets the water's speed). */
+  throwRange: 3,
+  throwFlight: 0.4,
   /**
    * Share of the view's height, at the top and at the bottom, where the pointer scrolls the camera.
    * In the middle rectangle between the two bands the camera stays still.

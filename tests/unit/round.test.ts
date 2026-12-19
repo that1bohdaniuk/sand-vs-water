@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { Feedback } from '../../src/game/feedback';
 import { Hand } from '../../src/game/hand';
 import { advance, type Player } from '../../src/game/play';
 import { Round } from '../../src/game/round';
 import { gameplay } from '../../src/sim/params';
 import type { Simulator } from '../../src/sim/simulator';
-import type { ToolReport } from '../../src/sim/tools';
 
 const dt = 1 / 60;
 /** Runs the round for `seconds` with `litres` past the far end. */
@@ -70,21 +68,14 @@ describe('Round', () => {
   });
 });
 
-describe('tools during the build', () => {
-  it('a water hand holding its tool during the build does nothing', () => {
-    const used: boolean[] = [];
-    const sim = { applyTool: (_k: number, _t: string, _a: unknown, _d: unknown, held: boolean) => used.push(held), step: () => {} };
+describe('hands during the build', () => {
+  it('a water hand holding a button during the build does nothing', () => {
+    const used: string[] = [];
+    const sim = { apply: (_k: number, _team: string, action: { kind: string }) => used.push(action.kind), step: () => {} };
     const round = new Round();
     const water: Player = { hand: new Hand('water', { x: 2, y: -0.5 }), target: { x: 2, y: -0.5 }, held: true };
     const sand: Player = { hand: new Hand('sand', { x: 2, y: 5 }), target: { x: 2, y: 5 }, held: true };
     advance(sim as unknown as Simulator, [sand, water], 1, undefined, (team) => round.toolsActive(team));
-    expect(used).toEqual([true, false]);
-  });
-
-  it('the message says the water team waits', () => {
-    const hand = new Hand('water', { x: 2, y: -0.5 });
-    const idle: ToolReport = { tool: 'fill', code: 'idle', amount: 0, okCount: 0, okTool: 'fill', okCode: 'idle', okAmount: 0 };
-    const m = new Feedback().update(0, hand, true, idle, { sand: 0, sandWater: 0, water: 0 }, false);
-    expect(m).toEqual({ text: 'The water team waits until the flood', ok: false });
+    expect(used).toEqual(['grab', 'idle']);
   });
 });

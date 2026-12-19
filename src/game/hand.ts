@@ -1,5 +1,4 @@
 import { gameplay, params } from '../sim/params';
-import type { Tool } from '../sim/tools';
 
 /** A point or direction on the sandbox in metres: x across, y along it from the tap end. */
 export type Vec2 = { x: number; y: number };
@@ -24,15 +23,6 @@ export class Hand {
   constructor(readonly team: Team, start: Vec2) {
     this.pos = { ...start };
     this.tip = { ...start };
-  }
-
-  /**
-   * The old tool this hand uses until the soft brushes replace the tools (fluent controls plan,
-   * Task 3): the sand hand carries sand, the water hand fills at the tap and splashes elsewhere.
-   */
-  get tool(): Tool {
-    if (this.team === 'sand') return 'carry';
-    return this.tip.y < 0 ? 'fill' : 'splash';
   }
 
   /** Moves the body one step towards `pointer`, then puts the fingertip as close to it as the arm reaches. */

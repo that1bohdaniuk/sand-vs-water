@@ -37,28 +37,30 @@ const gameplaySliders: Slider<typeof gameplay>[] = [
   { key: 'handMaxSpeed', label: 'Hand top speed m/s', min: 1, max: 10, step: 0.1 },
   { key: 'handAcceleration', label: 'Hand acceleration m/s²', min: 2, max: 40, step: 0.5 },
   { key: 'tapZone', label: 'Tap zone beyond top m', min: 0, max: 3, step: 0.1 },
-  { key: 'toolRadius', label: 'Tool radius cells', min: 2, max: 16, step: 1 },
+  { key: 'brushRadius', label: 'Brush radius cells', min: 2, max: 16, step: 0.5 },
+  { key: 'brushFalloff', label: 'Brush soft edge from (share)', min: 0, max: 0.95, step: 0.05 },
   { key: 'cameraPanZone', label: 'Camera scroll band (share)', min: 0.05, max: 0.4, step: 0.01 },
   { key: 'cameraPanSpeed', label: 'Camera scroll speed m/s', min: 1, max: 12, step: 0.1 },
   { key: 'cameraDistance', label: 'Camera distance m', min: 3, max: 25, step: 0.5 },
   { key: 'cameraTilt', label: 'Camera tilt degrees', min: 20, max: 85, step: 1 },
-  { key: 'carryRadius', label: 'Carry radius cells', min: 1, max: 8, step: 0.5 },
   { key: 'armReach', label: 'Arm reach m', min: 0.1, max: 2, step: 0.05 },
   { key: 'flowRampTime', label: 'Flow ramp to full s', min: 0.1, max: 3, step: 0.1 },
   { key: 'dragSpeed', label: 'Drag starts above m/s', min: 0.05, max: 1, step: 0.05 },
   { key: 'strokeSmoothing', label: 'Stroke smoothing m', min: 0, max: 0.5, step: 0.01 },
   { key: 'flickSpeed', label: 'Flick to throw above m/s', min: 1, max: 10, step: 0.5 },
   { key: 'flickWindow', label: 'Flick measured over s', min: 0.03, max: 0.3, step: 0.01 },
-  { key: 'sandCarry', label: 'Sand a hand carries L', min: 0.5, max: 20, step: 0.5 },
-  { key: 'digRate', label: 'Dig and drop rate L/s', min: 0.5, max: 20, step: 0.5 },
-  { key: 'waterCarry', label: 'Water a hand carries L', min: 0.5, max: 30, step: 0.5 },
-  { key: 'fillRate', label: 'Fill and scoop rate L/s', min: 0.5, max: 20, step: 0.5 },
-  { key: 'wetScoop', label: 'Wet tool scoop L', min: 0.1, max: 5, step: 0.1 },
-  { key: 'trenchRate', label: 'Trench depth rate m/s', min: 0.02, max: 1, step: 0.01 },
-  { key: 'trenchHalfWidth', label: 'Trench half width cells', min: 0.5, max: 5, step: 0.5 },
-  { key: 'trenchBankWidth', label: 'Trench bank width cells', min: 1, max: 8, step: 0.5 },
+  { key: 'sandCarry', label: 'Sand ball L', min: 1, max: 100, step: 1 },
+  { key: 'sandRate', label: 'Sand rate at full L/s', min: 1, max: 100, step: 1 },
+  { key: 'waterCarry', label: 'Water ball (water team) L', min: 1, max: 150, step: 1 },
+  { key: 'sandTeamWater', label: 'Water ball (sand team) L', min: 0.5, max: 30, step: 0.5 },
+  { key: 'waterRate', label: 'Water rate at full L/s', min: 1, max: 100, step: 1 },
+  { key: 'ridgeWidth', label: 'Ridge width cells', min: 2, max: 20, step: 1 },
+  { key: 'bankWidth', label: 'Carve bank width cells', min: 1, max: 8, step: 0.5 },
+  { key: 'patRate', label: 'Pat flattening per s', min: 0.5, max: 20, step: 0.5 },
   { key: 'packBonus', label: 'Pack cohesion bonus Pa', min: 0, max: 10000, step: 100 },
   { key: 'packTime', label: 'Pack press time s', min: 0.1, max: 3, step: 0.1 },
+  { key: 'throwRange', label: 'Throw range m', min: 0.5, max: 8, step: 0.25 },
+  { key: 'throwFlight', label: 'Throw flight s', min: 0.1, max: 1.5, step: 0.05 },
 ];
 
 /** Builds the panel: brush choice, a reset button and live sliders for the physics constants. */
@@ -81,7 +83,7 @@ export function createPanel(element: HTMLElement, sceneNames: string[], { onScen
 
   const brushes = document.createElement('fieldset');
   brushes.innerHTML = '<legend>Button</legend>';
-  const brushNames: Record<Brush, string> = { tools: 'Tools', water: 'Pour water', sand: 'Pour sand' };
+  const brushNames: Record<Brush, string> = { tools: 'Hands', water: 'Pour water', sand: 'Pour sand' };
   for (const brush of ['tools', 'water', 'sand'] as const) {
     const label = document.createElement('label');
     const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'brush', checked: brush === state.brush });

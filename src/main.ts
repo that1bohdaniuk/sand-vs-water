@@ -2,7 +2,6 @@ import { createOverlay } from './debug/overlay';
 import { createPanel } from './debug/panel';
 import { PassTimer } from './debug/timing';
 import { initGPU, showError } from './gpu/device';
-import { Feedback } from './game/feedback';
 import { Gesture, type Action } from './game/gesture';
 import { Hand, type Team } from './game/hand';
 import { PanCamera } from './game/pan';
@@ -17,7 +16,6 @@ import { sandbox, type Difficulty } from './scenes/sandbox';
 import { slope } from './scenes/slope';
 import { defaults, gameplay, gameplayDefaults, params } from './sim/params';
 import { Simulator, type Load, type Scene } from './sim/simulator';
-import type { ToolReport } from './sim/tools';
 
 const scenes: Scene[] = [
   sandbox('normal'), sandbox('easy'), sandbox('hard'),
@@ -126,8 +124,6 @@ async function main() {
   const hud = document.getElementById('hud')!;
   const goal = trackGoal(simulator);
   const hands = trackHands(simulator);
-  const feedback = new Feedback();
-  const message = document.getElementById('tool-message')!;
   const allowed = (team: Team) => (round ? round.toolsActive(team) : true);
 
   /** The last throw stays in the readout a moment, since it lasts a single step. */
@@ -176,12 +172,12 @@ async function main() {
     render(players.map((p) => p.hand), controlled, timer.writes('render'));
 
     timer.collect();
-    showMessage(message, feedback.update(now, hand, player.held, hands().reports[controlled], carried, allowed(hand.team)));
     showHud(hud, round, playing ? goal() : 0, players, controlled, carried, difficulty);
     // Short lines, so the readout stays clear of the minimap.
     const status = [
-      `${toolName(hand.tool)} · ${hand.team} hand`,
-      hint(hand),
+      `${hand.team} hand`,
+      'L grab/carve  R pour/draw',
+      'Shift+L pat  Shift+R shove',
       describeGesture(player.action, gestureShown, now),
       'Tab: next hand',
       `holds  sand ${(1000 * carried.sand).toFixed(1)} L  water ${(1000 * carried.water).toFixed(1)} L`,
@@ -208,10 +204,10 @@ function createStartScreen(start: (difficulty: Difficulty) => void): HTMLElement
 function showHud(hud: HTMLElement, round: Round | null, litres: number, players: Player[], controlled: number, carried: Load, difficulty: Difficulty) {
   const { hand } = players[controlled];
   const number = players.filter((p, k) => p.hand.team === hand.team && k <= controlled).length;
-  const you = `You: ${hand.team} hand ${number} of ${handsPerSide} · ${toolName(hand.tool)} · holds ${(1000 * carried.sand).toFixed(1)} L sand, ${(1000 * carried.water).toFixed(1)} L water`;
+  const you = `You: ${hand.team} hand ${number} of ${handsPerSide} · holds ${(1000 * carried.sand).toFixed(1)} L sand, ${(1000 * carried.water).toFixed(1)} L water`;
   const lines: string[] = [];
   if (!round) {
-    lines.push('Free play: every tool works, no clock', you);
+    lines.push('Free play: every hand works, no clock', you);
   } else {
     const seconds = Math.ceil(Math.max(0, round.timeLeft));
     const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -231,7 +227,7 @@ const toolName = (tool: string) => tool[0].toUpperCase() + tool.slice(1);
 
 /**
  * The gesture in a few words, for the readout: what the buttons do now and how strong, or the last
- * throw for a second after it. Until the brushes come, only grab and carve change the sandbox.
+ * throw for a second after it.
  */
 function describeGesture(action: Action | undefined, shown: { lastThrow?: { at: number; action: Action } }, now: number): string {
   const thrown = shown.lastThrow;
@@ -243,21 +239,6 @@ function describeGesture(action: Action | undefined, shown: { lastThrow?: { at: 
   if (!action || action.kind === 'idle') return 'gesture: idle';
   const height = action.kind === 'pat' && action.targetHeight !== undefined ? ` to ${action.targetHeight.toFixed(2)} m` : '';
   return `gesture: ${action.kind} ${Math.round(100 * action.strength)}%${height}`;
-}
-
-/** What the current tool does, in a few words (short: the readout stays clear of the minimap). */
-function hint(hand: Hand): string {
-  switch (hand.tool) {
-    case 'carry': return 'hold: dig; again: drop';
-    case 'shove': return 'hold + move: bulldoze';
-    case 'trench': return 'hold + drag: dig channel';
-    case 'pack': return 'hold: harden the sand';
-    case 'wet': return 'puddle: scoop; sand: wet';
-    case 'fill': return 'hold on the blue tap';
-    case 'scoop': return 'hold on water: lift it';
-    case 'push': return 'hold + move: push water';
-    case 'splash': return 'hold: throw your water';
-  }
 }
 
 /** Tab takes over the next hand (Shift+Tab the one before), Esc shows or hides the start screen. */
@@ -276,30 +257,18 @@ function listenForKeys(on: { next: (step: number) => void; menu: () => void }) {
   });
 }
 
-/**
- * What each hand carries and what its tool last did, read from the GPU ten times a second
- * without waiting for it.
- */
+/** What each hand holds, read from the GPU ten times a second without waiting for it. */
 function trackHands(simulator: Simulator) {
-  let state: { loads: Load[]; reports: ToolReport[] } = { loads: [{ sand: 0, sandWater: 0, water: 0 }], reports: [] };
+  let state: { loads: Load[] } = { loads: [{ sand: 0, sandWater: 0, water: 0 }] };
   let reading = false;
   setInterval(() => {
     if (reading) return;
     reading = true;
-    Promise.all([simulator.loads, simulator.reports])
-      .then(([loads, reports]) => (state = { loads, reports }))
+    simulator.loads
+      .then((loads) => (state = { loads }))
       .finally(() => (reading = false));
   }, 100);
   return () => state;
-}
-
-/** Puts the tool message under the view, and in the console when it changes, for debugging. */
-function showMessage(element: HTMLElement, message: { text: string; ok: boolean } | null) {
-  const text = message?.text ?? '';
-  if (element.textContent === text) return;
-  element.textContent = text;
-  element.className = message ? (message.ok ? 'ok' : 'wrong') : '';
-  if (message) console.info(`[tool] ${message.ok ? 'ok' : 'wrong'}: ${text}`);
 }
 
 /** The litres past the far end, read from the GPU ten times a second without waiting for it. */
