@@ -1,6 +1,6 @@
 # Sand vs Water: game design
 
-Approved 2026-12-17. Gameplay section revised and approved 2026-12-17.
+Approved 2026-12-17. Gameplay section revised and approved 2026-12-17; controls redesigned and approved 2026-12-19.
 
 ## Why
 
@@ -25,25 +25,32 @@ The sandbox is a 5 × 30 m strip of damp sand, as after rain, with a tap off the
 2. **Flood, 180 s.** Water team brings water from the tap and attacks. Sand team patches, digs and falls back.
 3. **Result.** Water team wins if 50 liters cross the far end. Otherwise sand team wins. Teams then swap sides.
 
-**The hand.** Your mouse pointer is where you want to go. The hand is a physics object that chases it at about 4.5 m/s, the running speed of a 10–12 year old, with limited acceleration, so crossing the sandbox takes about 7 s. The camera follows your hand, with a minimap of the whole sandbox along the edge.
+**The hand.** The hand's body chases your pointer at about 4.5 m/s, the running speed of a 10–12 year old, so crossing the sandbox takes about 7 s. Within arm's reach (0.6 m) of the body, the fingertip *is* your pointer and follows it instantly, so fine work feels direct. A soft ring shows the reach. The camera follows the body, with a minimap of the whole sandbox along the edge.
 
-| Tool | Team | What it does | Why you would pick it |
-| --- | --- | --- | --- |
-| Carry | Sand | Dig a handful, move, drop it | The only way to move sand far; slow and small |
-| Shove | Sand | Bulldoze sand along the ground | Fast and in bulk, but only nearby and messy |
-| Trench | Sand | Drag a line; sand piles up on both sides | A channel and its banks in one stroke |
-| Pack | Sand | Press a patch to raise its cohesion | Same sand, much harder to erode |
-| Wet | Sand | Splash a scoop of water from a puddle | A little water makes sand sticky; too much collapses it |
-| Fill | Water | Hold the hand at the tap | The only source of new water |
-| Scoop | Water | Lift water from any puddle and carry it | Reuse water that broke through the first dam |
-| Push | Water | Drag through water to shove it | Steer a stream into a weak spot |
-| Splash | Water | Throw carried water at a spot | Soak one patch of a wall until it gives |
+| Input | Standing still | While dragging |
+| --- | --- | --- |
+| Left | Grab: a ball of sand or water grows in your hand | Carve: a channel follows the stroke, spoil goes into the ball, then onto the banks once it is full |
+| Right | Pour a stream | Draw: sand lands as a ridge along the smoothed stroke, higher the longer you hold; water pours in a line |
+| Shift + Left | Pat: smooth and pack | Flatten toward the height where the stroke started, packing as it goes |
+| Shift + Right | — | Shove sand or push water along the stroke |
+| Flick, then release | — | Throw the ball: water splashes, sand lands in a clump |
+
+Both teams use the same controls; the material under the fingertip decides what happens. The water hand grabs only water and never carves, pats or shoves sand. The sand team wets a wall by grabbing a little water and pouring it on sand.
+
+**How the controls feel**
+
+- Holding a button starts slow and ramps to full flow over about 1 s: tap for a pinch, hold for a stream.
+- Brushes have a soft falloff, and strength follows drag speed, so shapes come out with natural slopes.
+- Carving through your own wall cuts a gap; pouring sand across a channel plugs it.
+- A ghost of the ridge shows under the pointer before you pour.
+- No error states, timers or cooldowns: a full ball just stops growing, and you can see it is full.
 
 **Rules that make strategy matter**
 
 - Sand is never created. Every wall leaves a hole somewhere, and digging near your own dam weakens it.
 - The water hand cannot touch sand. Water breaks sand only through the physics.
-- Saturation shows as darker sand, so the sand team can read where a wall is about to fail.
+- Saturation shows as darker sand. When sand next to water passes the soaked threshold, that spot pulses on the minimap with a sound.
+- The source at the top grows stronger through the flood, so pressure rises toward the end.
 - One hand cannot cover 30 m, so each team has to split up and choose what to defend or attack.
 - The slope is a difficulty setting: easy 10 cm, normal 30 cm, hard 60 cm of drop over 30 m.
 
