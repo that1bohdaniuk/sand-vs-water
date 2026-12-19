@@ -113,6 +113,15 @@ export const gameplay = {
   handAcceleration: 15,
   /** How far the fingertip reaches from the hand's body, metres. Within it the tip is the pointer. */
   armReach: 0.6,
+  /** Seconds of holding a button for the flow to ramp from 10% to full. */
+  flowRampTime: 1,
+  /** Speed of the smoothed stroke above which a held button drags (carve, draw), m/s. */
+  dragSpeed: 0.2,
+  /** Length of the "lazy mouse" string that smooths strokes, metres. */
+  strokeSmoothing: 0.15,
+  /** A release throws if the pointer moved faster than `flickSpeed` m/s over the last `flickWindow` s. */
+  flickSpeed: 3,
+  flickWindow: 0.1,
   /** How far beyond the top edge a hand can go, metres: the tap is there. */
   tapZone: 1,
   /** Radius of the area a hand's tool works on, in cells. */

@@ -145,3 +145,24 @@ test('Tab still plays after a click in the debug panel', async ({ page }) => {
   await page.keyboard.press('Tab');
   await expect(page.locator('#hud')).toContainText('You: sand hand 2 of 2');
 });
+
+test('the readout names the gesture: left grabs, right pours, Shift + left pats, and the right button opens no menu', async ({ page }) => {
+  await page.goto('/');
+  await startRound(page);
+  const overlay = page.locator('#overlay');
+  const box = (await page.locator('#view').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(overlay).toContainText('gesture: idle');
+  await page.mouse.down();
+  await expect(overlay).toContainText(/gesture: grab \d+%/);
+  await page.mouse.up();
+  await page.mouse.down({ button: 'right' });
+  await expect(overlay).toContainText(/gesture: pour \d+%/);
+  await page.mouse.up({ button: 'right' });
+  await page.keyboard.down('Shift');
+  await page.mouse.down();
+  await expect(overlay).toContainText(/gesture: pat \d+% to \d\.\d\d m/);
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(overlay).toContainText('gesture: idle');
+});

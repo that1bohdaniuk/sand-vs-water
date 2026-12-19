@@ -3,6 +3,7 @@ import { createPanel } from './debug/panel';
 import { PassTimer } from './debug/timing';
 import { initGPU, showError } from './gpu/device';
 import { Feedback } from './game/feedback';
+import { Gesture, type Action } from './game/gesture';
 import { Hand, type Team } from './game/hand';
 import { PanCamera } from './game/pan';
 import { advance, type Player } from './game/play';
@@ -54,7 +55,9 @@ async function main() {
     players = (['A', 'A', 'B', 'B'] as Side[]).map((side, k) => {
       const team = sides[side];
       const start = { x: k % handsPerSide === 0 ? 1.5 : width - 1.5, y: team === 'sand' ? 8 : -0.5 };
-      return { hand: new Hand(team, start), target: { ...start }, held: false };
+      // Pat flattens toward the sand height under the fingertip when its stroke starts.
+      const gesture = new Gesture((at) => simulator.surfaceHeightAt(at));
+      return { hand: new Hand(team, start), target: { ...start }, held: false, gesture };
     });
     lookAt(players[controlled].hand);
   };
@@ -127,6 +130,8 @@ async function main() {
   const message = document.getElementById('tool-message')!;
   const allowed = (team: Team) => (round ? round.toolsActive(team) : true);
 
+  /** The last throw stays in the readout a moment, since it lasts a single step. */
+  const gestureShown: { lastThrow?: { at: number; action: Action } } = {};
   let frames = 0;
   let last = performance.now();
   let pending = 0;
@@ -145,8 +150,15 @@ async function main() {
     const { hand } = player;
     const aim = pointer.at && pointOnPlane(pointer.at[0], pointer.at[1], surfaceAt(hand.pos.x, hand.pos.y));
     if (aim) player.target = aim;
-    // The button uses the hand's tool, unless the panel's debug brush is on.
-    players.forEach((p) => (p.held = p === player && pointer.held && panel.brush === 'tools'));
+    // The buttons drive the hand's gesture, unless the panel's debug brush is on.
+    const carried = hands().loads[controlled] ?? { sand: 0, sandWater: 0, water: 0 };
+    players.forEach((p) => {
+      const mine = p === player && panel.brush === 'tools';
+      p.held = mine && pointer.held;
+      p.right = mine && pointer.right;
+      p.shift = mine && pointer.shift;
+      p.holding = p === player && carried.sand + carried.water > 0;
+    });
     // The round's clock runs once a difficulty is chosen.
     const playing = round && startScreen.hidden;
     for (let i = 0; i < steps; i++) {
@@ -156,6 +168,7 @@ async function main() {
       if (pointer.held && y >= 0 && panel.brush === 'sand') simulator.addSand(x, y, params.pourRadius, params.pourPerStep);
       if (pointer.held && y >= 0 && panel.brush === 'water') simulator.addWater(x, y, params.pourRadius, params.pourPerStep);
       advance(simulator, players, 1, () => (wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes }), allowed);
+      if (player.action?.kind === 'throw') gestureShown.lastThrow = { at: now, action: player.action };
       if (playing) round!.update(params.stepMs / 1000, goal());
     }
     follow(view.x, view.y, surfaceAt(view.x, view.y));
@@ -163,13 +176,13 @@ async function main() {
     render(players.map((p) => p.hand), controlled, timer.writes('render'));
 
     timer.collect();
-    const carried = hands().loads[controlled] ?? { sand: 0, sandWater: 0, water: 0 };
     showMessage(message, feedback.update(now, hand, player.held, hands().reports[controlled], carried, allowed(hand.team)));
     showHud(hud, round, playing ? goal() : 0, players, controlled, carried, difficulty);
     // Short lines, so the readout stays clear of the minimap.
     const status = [
       `${toolName(hand.tool)} · ${hand.team} hand`,
       hint(hand),
+      describeGesture(player.action, gestureShown, now),
       'Tab: next hand',
       `holds  sand ${(1000 * carried.sand).toFixed(1)} L  water ${(1000 * carried.water).toFixed(1)} L`,
     ];
@@ -215,6 +228,22 @@ function showHud(hud: HTMLElement, round: Round | null, litres: number, players:
 }
 
 const toolName = (tool: string) => tool[0].toUpperCase() + tool.slice(1);
+
+/**
+ * The gesture in a few words, for the readout: what the buttons do now and how strong, or the last
+ * throw for a second after it. Until the brushes come, only grab and carve change the sandbox.
+ */
+function describeGesture(action: Action | undefined, shown: { lastThrow?: { at: number; action: Action } }, now: number): string {
+  const thrown = shown.lastThrow;
+  if (thrown && now - thrown.at < 1000) {
+    const { dir, strength } = thrown.action;
+    const degrees = Math.round((Math.atan2(dir.x, dir.y) * 180) / Math.PI);
+    return `gesture: throw ${Math.round(100 * strength)}% at ${degrees}°`;
+  }
+  if (!action || action.kind === 'idle') return 'gesture: idle';
+  const height = action.kind === 'pat' && action.targetHeight !== undefined ? ` to ${action.targetHeight.toFixed(2)} m` : '';
+  return `gesture: ${action.kind} ${Math.round(100 * action.strength)}%${height}`;
+}
 
 /** What the current tool does, in a few words (short: the readout stays clear of the minimap). */
 function hint(hand: Hand): string {
@@ -287,22 +316,30 @@ function trackGoal(simulator: Simulator) {
 
 /**
  * Where the mouse is on the canvas (screen coordinates -1..1, y up), or null once it has left,
- * and whether its button is held.
+ * whether its left (`held`) and right buttons are held, and whether Shift is down.
  */
 function trackPointer(canvas: HTMLCanvasElement) {
-  const state = { at: null as [number, number] | null, held: false };
+  const state = { at: null as [number, number] | null, held: false, right: false, shift: false };
   const update = (event: PointerEvent) => {
     const box = canvas.getBoundingClientRect();
     state.at = [((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2];
     state.held = (event.buttons & 1) !== 0;
+    state.right = (event.buttons & 2) !== 0;
+    state.shift = event.shiftKey;
   };
+  // The right button is a control, not a menu.
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  // Shift counts the moment it is pressed, even with the mouse still.
+  window.addEventListener('keydown', (event) => { if (event.key === 'Shift') state.shift = true; });
+  window.addEventListener('keyup', (event) => { if (event.key === 'Shift') state.shift = false; });
+  window.addEventListener('blur', () => Object.assign(state, { held: false, right: false, shift: false }));
   canvas.addEventListener('pointerdown', (event) => {
     canvas.setPointerCapture(event.pointerId);
     update(event);
   });
   canvas.addEventListener('pointermove', update);
-  canvas.addEventListener('pointerup', () => (state.held = false));
-  canvas.addEventListener('pointercancel', () => (state.held = false));
+  canvas.addEventListener('pointerup', update);
+  canvas.addEventListener('pointercancel', () => Object.assign(state, { held: false, right: false }));
   // Off the canvas the hand heads for the last point aimed at, instead of running on.
   canvas.addEventListener('pointerleave', () => (state.at = null));
   return state;

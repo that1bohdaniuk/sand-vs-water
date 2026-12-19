@@ -419,6 +419,25 @@ export class Simulator {
     });
   }
 
+  /**
+   * Height of the sand surface (ground plus sand) at a point in metres, clamped to the grid. A tiny
+   * async readback of one cell, for the height a pat stroke flattens toward.
+   */
+  async surfaceHeightAt(at: Vec2): Promise<number> {
+    const cx = Math.min(this.width - 1, Math.max(0, Math.floor(at.x / params.cellSize)));
+    const cy = Math.min(this.height - 1, Math.max(0, Math.floor(at.y / params.cellSize)));
+    const offset = 4 * (cy * this.width + cx);
+    const staging = this.device.createBuffer({ size: 8, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = this.device.createCommandEncoder();
+    encoder.copyBufferToBuffer(this.fields.H, offset, staging, 0, 4);
+    encoder.copyBufferToBuffer(this.current('hs'), offset, staging, 4, 4);
+    this.device.queue.submit([encoder.finish()]);
+    await staging.mapAsync(GPUMapMode.READ);
+    const [ground, sand] = new Float32Array(staging.getMappedRange());
+    staging.destroy();
+    return ground + sand;
+  }
+
   /** Copies a whole field back to the CPU. For tests and debugging, never per frame. */
   async readField(name: FieldName): Promise<Float32Array> {
     const { field, stride, offset } = locate(name);

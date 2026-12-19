@@ -33,3 +33,39 @@ describe('hands at play', () => {
     expect(water.tool).toBe('splash');
   });
 });
+
+describe('gestures at play', () => {
+  it('each step records the gesture, and only a plain left stroke uses the old tool', () => {
+    const { sim, used } = recorder();
+    const player: Player = { hand: new Hand('sand', { x: 2, y: 5 }), target: { x: 2, y: 5 }, held: true };
+    advance(sim, [player], 1);
+    expect(player.action?.kind).toBe('grab');
+    expect(used.pop()?.held).toBe(true);
+    player.held = false;
+    player.right = true;
+    advance(sim, [player], 1);
+    expect(player.action?.kind).toBe('pour');
+    expect(used.pop()?.held).toBe(false);
+    player.right = false;
+    advance(sim, [player], 1);
+    player.held = true;
+    player.shift = true;
+    advance(sim, [player], 1);
+    expect(player.action?.kind).toBe('pat');
+    expect(used.pop()?.held).toBe(false);
+  });
+
+  it('the flick is measured on the pointer the hand chases', () => {
+    const { sim } = recorder();
+    const player: Player = { hand: new Hand('water', { x: 2, y: 5 }), target: { x: 2, y: 5 }, held: true, holding: true };
+    advance(sim, [player], 30);
+    for (let k = 1; k <= 6; k++) {
+      player.target = { x: 2 + 0.1 * k, y: 5 };
+      advance(sim, [player], 1);
+    }
+    player.held = false;
+    advance(sim, [player], 1);
+    expect(player.action?.kind).toBe('throw');
+    expect(player.action?.dir.x).toBeCloseTo(1, 6);
+  });
+});

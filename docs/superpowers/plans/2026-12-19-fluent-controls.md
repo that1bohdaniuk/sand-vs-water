@@ -61,7 +61,7 @@
 
 **Produces:** `src/game/gesture.ts` with `type Action = { kind: 'idle' | 'grab' | 'carve' | 'pour' | 'draw' | 'pat' | 'shove' | 'throw'; strength: number; from: Vec2; to: Vec2; dir: Vec2; targetHeight?: number }` and `class Gesture { update(input: { left: boolean; right: boolean; shift: boolean; pointer: Vec2 }, tip: Vec2, dt: number): Action }`.
 
-- [ ] Write failing Vitest tests:
+- [x] Write failing Vitest tests:
   - strength ramps from 0.1 to 1.0 over 1.0 s of holding and drops to 0 on release
   - left held with the tip still → `grab`; left held while the tip moves above 0.2 m/s → `carve`; same for right with `pour` and `draw`
   - Shift + left → `pat`, and `targetHeight` stays fixed at the height sampled when the stroke started; Shift + right → `shove`
@@ -69,7 +69,7 @@
   - `from`/`to` cover the whole segment the smoothed tip moved this step
   - the smoothed stroke ("lazy mouse") lags the raw tip by at most 0.15 m and removes zig-zag jitter (a jittery straight drag yields a path with less than 1 cm sideways deviation)
   - both buttons: the later press wins until it is released
-- [ ] Implement it. The heights for `targetHeight` come from a tiny async readback of the cells under the tip when a stroke starts. Commit.
+- [x] Implement it. The heights for `targetHeight` come from a tiny async readback of the cells under the tip when a stroke starts. Commit.
 
 ### Task 3: Soft brushes (use Opus 5.5)
 
