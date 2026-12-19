@@ -263,28 +263,35 @@ test('shove moves sand and push moves water along the stroke, never faster than 
   expect(r.fastest).toBeLessThanOrEqual(r.limit + 1e-5);
 });
 
-test('throw lands the ball up to 3 m along the flick, at the edge if that is closer; thrown water arrives moving', async ({ page }) => {
-  const r = await inPage<{ land: { x: number; y: number; sum: number }; edge: { x: number; y: number; sum: number }; water: { x: number; y: number; sum: number }; waterSpeed: number; length: number; empty: number[] }>(page, `
+test('a thrown ball flies first, then lands up to 3 m along the flick, at the edge if that is closer; thrown water arrives moving', async ({ page }) => {
+  const r = await inPage<{ flying: { air: number; hand: number; ground: number; flights: number }; land: { x: number; y: number; sum: number }; edge: { x: number; y: number; sum: number }; water: { x: number; y: number; sum: number }; waterSpeed: number; length: number; empty: number[] }>(page, `
     ${lib}
     const a = makeSim({});
     a.setLoad(0, { sand: 0.02, sandWater: 0.002, water: 0 });
     act(a, 0, 'sand', action('throw', 1, { x: 2, y: 2 }, { x: 2, y: 2 }, { dir: { x: 0, y: 1 } }));
+    // The ball is in the air first: out of the hand, not yet on the ground.
+    const flying = { air: (await a.loads)[4].sand, hand: (await a.loads)[0].sand, ground: (await a.stats()).sand, flights: a.flights.length };
+    a.landFlights();
     const land = centreOf(await a.readField('hs'));
     // From near the far end, the throw stops at the edge of the grid.
     a.setLoad(1, { sand: 0.02, sandWater: 0, water: 0 });
     const before = await a.readField('hs');
     act(a, 1, 'sand', action('throw', 1, { x: 3, y: 7 }, { x: 3, y: 7 }, { dir: { x: 0, y: 1 } }));
+    a.landFlights();
     const edge = centreOf(minus(await a.readField('hs'), before));
     // Water thrown sideways arrives moving that way.
     const b = makeSim({});
     b.setLoad(2, { sand: 0, sandWater: 0, water: 0.02 });
     act(b, 2, 'water', action('throw', 0.5, { x: 1, y: 4 }, { x: 1, y: 4 }, { dir: { x: 1, y: 0 } }));
+    b.landFlights();
     const water = centreOf(await b.readField('hw'));
     const uw = await b.readField('uw');
     const loads = await b.loads;
     const aLoads = await a.loads;
-    return { land, edge, water, waterSpeed: uw[cell(water.x, water.y)], length: ny * dx, empty: [aLoads[0].sand, aLoads[0].sandWater, aLoads[1].sand, loads[2].water] };
+    return { flying, land, edge, water, waterSpeed: uw[cell(water.x, water.y)], length: ny * dx, empty: [aLoads[0].sand, aLoads[0].sandWater, aLoads[1].sand, loads[2].water] };
   `);
+  expect(r.flying.air).toBeCloseTo(0.02, 6);
+  expect([r.flying.hand, r.flying.ground, r.flying.flights]).toEqual([0, 0, 1]);
   expect(r.land.y).toBeCloseTo(5, 1);
   expect(r.land.x).toBeCloseTo(2, 1);
   expect(r.land.sum).toBeCloseTo(0.02, 6);
@@ -294,6 +301,31 @@ test('throw lands the ball up to 3 m along the flick, at the edge if that is clo
   expect(r.water.x).toBeCloseTo(2.5, 1);
   expect(r.waterSpeed).toBeGreaterThan(1);
   expect(r.empty).toEqual([0, 0, 0, 0]);
+});
+
+test('a thrown ball lands after throwFlight seconds of steps, or at once when the hand throws again', async ({ page }) => {
+  const r = await inPage<{ steps: number; airborne: number[]; again: number[] }>(page, `
+    ${lib}
+    const sim = makeSim({});
+    const steps = Math.round(g.throwFlight / dt);
+    sim.setLoad(0, { sand: 0.01, sandWater: 0, water: 0 });
+    sim.apply(0, 'sand', action('throw', 1, { x: 2, y: 2 }, { x: 2, y: 2 }, { dir: { x: 0, y: 1 } }));
+    const airborne = [];
+    for (let k = 0; k <= steps; k++) { airborne.push(sim.flights.length); sim.step(); }
+    airborne.push(sim.flights.length);
+    // Two throws in a row: the first lands when the second leaves.
+    sim.setLoad(1, { sand: 0.01, sandWater: 0, water: 0 });
+    act(sim, 1, 'sand', action('throw', 1, { x: 1, y: 2 }, { x: 1, y: 2 }, { dir: { x: 0, y: 1 } }));
+    sim.setLoad(1, { sand: 0.01, sandWater: 0, water: 0 });
+    act(sim, 1, 'sand', action('throw', 1, { x: 3, y: 2 }, { x: 3, y: 2 }, { dir: { x: 0, y: 1 } }));
+    const loads = await sim.loads;
+    return { steps, airborne, again: [sim.flights.length, loads[5].sand] };
+  `);
+  // The throw leaves at the start of the first step and lands at the start of the one throwFlight later.
+  expect(r.airborne.slice(1, -1).every((n) => n === 1)).toBe(true);
+  expect(r.airborne[r.airborne.length - 1]).toBe(0);
+  expect(r.again[0]).toBe(1);
+  expect(r.again[1]).toBeCloseTo(0.01, 6);
 });
 
 test('the water hand never changes the sand, its deformation or its packing', async ({ page }) => {

@@ -32,3 +32,27 @@ test('the brush shader compiles without errors or warnings', async ({ page }) =>
   });
   expect(messages).toEqual([]);
 });
+
+test('the render shader compiles without errors or warnings, and its pipelines build', async ({ page }) => {
+  await page.goto('/');
+  const messages = await page.evaluate(async () => {
+    const { initGPU } = await import('/src/gpu/device.ts');
+    const device = await initGPU();
+    const code = (await import('/src/render/surface.wgsl?raw')).default as string;
+    const module = device.createShaderModule({ code });
+    const info = await module.getCompilationInfo();
+    const out = info.messages.map((m) => `surface:${m.lineNum}: ${m.type} ${m.message}`);
+    device.pushErrorScope('validation');
+    for (const name of ['ground', 'sand', 'water', 'marker', 'tap', 'ball', 'map']) {
+      device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module, entryPoint: `${name}Vertex` },
+        fragment: { module, entryPoint: `${name}Fragment`, targets: [{ format: 'bgra8unorm' }] },
+      });
+    }
+    const error = await device.popErrorScope();
+    if (error) out.push(error.message);
+    return out;
+  });
+  expect(messages).toEqual([]);
+});

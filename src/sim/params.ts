@@ -151,6 +151,10 @@ export const gameplay = {
   /** Throw: how far the ball lands at full strength, metres, and how long it flies, seconds (sets the water's speed). */
   throwRange: 3,
   throwFlight: 0.4,
+  /** The ghost ridge: metres between the points it keeps along a stroke (it keeps the last 16 segments). */
+  ghostSpacing: 0.15,
+  /** Loudness of the hands' sounds, 0 (off) to 1. M mutes and unmutes. */
+  soundVolume: 0.5,
   /**
    * Share of the view's height, at the top and at the bottom, where the pointer scrolls the camera.
    * In the middle rectangle between the two bands the camera stays still.

@@ -95,10 +95,10 @@
 
 **Produces:** visuals and sound only.
 
-- [ ] Ball: a sphere at the tip whose size follows what the hand holds, sand or water coloured, with a trickle of particles while pouring; it looks visibly full at capacity.
-- [ ] Ghost: while right is held or hovering with sand in hand, a faint ridge preview along the smoothed stroke.
-- [ ] Sound with Web Audio: grab, pour, splash, carve, each pitched by strength; no audio files needed.
-- [ ] Remove the old tool HUD and report messages; the HUD shows phase, time, liters past the goal, and the ball. Commit.
+- [x] Ball: a sphere at the tip whose size follows what the hand holds, sand or water coloured, with a trickle of particles while pouring; it looks visibly full at capacity.
+- [x] Ghost: while right is held or hovering with sand in hand, a faint ridge preview along the smoothed stroke.
+- [x] Sound with Web Audio: grab, pour, splash, carve, each pitched by strength; no audio files needed.
+- [x] Remove the old tool HUD and report messages; the HUD shows phase, time, liters past the goal, and the ball. Commit.
 
 **User check:** play the build phase without looking at the HUD. Can you tell what you're holding and what will happen?
 

@@ -61,6 +61,8 @@ const gameplaySliders: Slider<typeof gameplay>[] = [
   { key: 'packTime', label: 'Pack press time s', min: 0.1, max: 3, step: 0.1 },
   { key: 'throwRange', label: 'Throw range m', min: 0.5, max: 8, step: 0.25 },
   { key: 'throwFlight', label: 'Throw flight s', min: 0.1, max: 1.5, step: 0.05 },
+  { key: 'ghostSpacing', label: 'Ghost point spacing m', min: 0.05, max: 0.5, step: 0.05 },
+  { key: 'soundVolume', label: 'Sound volume', min: 0, max: 1, step: 0.05 },
 ];
 
 /** Builds the panel: brush choice, a reset button and live sliders for the physics constants. */

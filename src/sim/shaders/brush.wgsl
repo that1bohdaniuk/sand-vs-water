@@ -52,7 +52,8 @@ struct Brush {
 @group(0) @binding(4) var<storage, read_write> deform: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> pack: array<f32>;
 
-// What each hand holds: sand, the water inside that sand, and water on its own (m³).
+// What each hand holds: sand, the water inside that sand, and water on its own (m³). Slots 0-3
+// are the hands; slot 4 + k is a ball hand k threw that is still in the air.
 struct Load {
   sand: f32,
   sandWater: f32,
@@ -60,7 +61,7 @@ struct Load {
   _pad: u32,
 }
 
-@group(0) @binding(6) var<storage, read_write> loads: array<Load, 4>;
+@group(0) @binding(6) var<storage, read_write> loads: array<Load, 8>;
 @group(0) @binding(7) var<storage, read_write> activity: array<u32>;
 @group(0) @binding(8) var<storage, read> ground: array<f32>;
 @group(0) @binding(9) var<storage, read_write> hw: array<f32>;
@@ -74,6 +75,7 @@ const DRAW = 4u;
 const PAT = 5u;
 const SHOVE = 6u;
 const THROW = 7u;
+const LAUNCH = 8u;
 
 const SAND_TEAM = 0u;
 const WATER_TEAM = 1u;
@@ -407,6 +409,12 @@ fn waterMain(@builtin(local_invocation_index) k: u32) {
     spreadWater(k, load, min(B.waterRate * B.strength * B.dt, load.water), false);
   }
   else if (B.kind == THROW && load.water > 0.0) { spreadWater(k, load, load.water, true); }
+  else if (B.kind == LAUNCH && k == 0u) {
+    // The ball leaves the hand: it flies in its own slot until it lands (a THROW from that slot).
+    let air = loads[B.hand + 4u];
+    loads[B.hand + 4u] = Load(air.sand + load.sand, air.sandWater + load.sandWater, air.water + load.water, 0u);
+    loads[B.hand] = Load(0.0, 0.0, 0.0, 0u);
+  }
 }
 
 // The water hand grabs pure water (and fills at the tap). The sand hand grabs water only where
