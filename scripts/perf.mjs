@@ -42,7 +42,7 @@ try {
     scenes['Dam medium, collapsing'] = dam('medium');
     scenes['Dam high, breaking'] = dam('high');
     // Water soaks in slowly here, so a 50 L/s stream from the top runs over the sand to the far end.
-    scenes['Sandbox normal, stream reaching the far end'] = { ...sandbox('normal'), inlet: { x0: 46, y0: 0, x1: 57, y1: 3, rate: 0.05 } };
+    scenes['Sandbox normal, stream reaching the far end'] = { ...sandbox('normal'), inlet: { x0: Math.round(2.3 / params.cellSize), y0: 0, x1: Math.round(2.9 / params.cellSize) - 1, y1: Math.round(0.2 / params.cellSize) - 1, rate: 0.05 } };
     // The same, with four hands working every step, each sweeping back and forth: one carves, one
     // draws (the two sand brushes that cover the most cells), one pats, and one water hand pushes.
     const busiest = 'Sandbox normal, stream and four hands working';

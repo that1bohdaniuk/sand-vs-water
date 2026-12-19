@@ -2,20 +2,23 @@
 export const params = {
   /**
    * Cells across the sandbox (x, east) and along it (y, south, away from the tap). Both are
-   * multiples of the 8-cell tile. 208 x 600 cells make a 10.4 x 30 m strip (the design's 5 m,
-   * doubled after playtesting).
+   * multiples of the 8-cell tile. 416 x 1200 cells of 2.5 cm make a 10.4 x 30 m strip (the design's
+   * 5 m, doubled after playtesting; the resolution doubled from 5 cm cells after that).
    * A simulator takes the size when it is created; changing it later needs a new simulator.
    */
-  gridWidth: 208,
-  gridHeight: 600,
-  /** Width of one cell. */
-  cellSize: 0.05,
+  gridWidth: 416,
+  gridHeight: 1200,
+  /**
+   * Width of one cell. At 2.5 cm, 3 water substeps cap the water depth at about 1 m and its speed
+   * at about 1.1 m/s (see maxStableDepth, maxSpeed); the sand step's wave number is about 0.5.
+   */
+  cellSize: 0.025,
   gravity: 9.81,
   /** Fixed time step in milliseconds, independent of the screen's refresh rate. */
   stepMs: 1000 / 60,
   /**
    * Water updates per step. Explicit gravity waves are stable only while sqrt(g·h)·Δt/Δx stays
-   * below 1/√2, so this caps the water depth: about 1.8 m with 2 substeps, 4.1 m with 3.
+   * below 1/√2, so this caps the water depth: with 2.5 cm cells about 0.5 m with 2 substeps, 1 m with 3.
    * More substeps also allow faster flow (see maxSpeed).
    */
   waterSubsteps: 3,
@@ -74,7 +77,7 @@ export const params = {
   /** Water or sand added per step while the mouse is held, in cubic metres. */
   pourPerStep: 0.02,
   /** Radius of the pour, in cells. */
-  pourRadius: 8,
+  pourRadius: 16,
 };
 
 export type Params = typeof params;
@@ -132,7 +135,7 @@ export const gameplay = {
   /** How far beyond the top edge a hand can go, metres: the tap is there. */
   tapZone: 1,
   /** Radius of a hand's brush, cells, and where its soft edge starts (share of the radius). */
-  brushRadius: 6,
+  brushRadius: 12,
   brushFalloff: 0.4,
   /** The round: sand builds, then water floods; water wins with this many litres past the far end. */
   buildTime: 60,
@@ -148,8 +151,8 @@ export const gameplay = {
   sandTeamWater: 5,
   waterRate: 25,
   /** Draw: width of the ridge it builds, cells. Carve: width of the bank on each side of the channel, cells. */
-  ridgeWidth: 8,
-  bankWidth: 3,
+  ridgeWidth: 16,
+  bankWidth: 6,
   /** Pat: share of the gap to the target height closed per second at full strength. */
   patRate: 4,
   /** Extra cohesion pat gives the sand, Pa, and how long a press at full strength takes to give all of it, s. */

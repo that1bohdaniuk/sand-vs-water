@@ -35,7 +35,7 @@ test('the sand bed starts 0.25 m deep at saturation 0.25, the stickiest', async 
     });
     return { phi: [lo, hi], depth: [fieldMin(hs), fieldMax(hs)], sandCells };
   `);
-  expect(r.sandCells).toBe(208 * 600);
+  expect(r.sandCells).toBe(416 * 1200);
   expect(r.depth[0]).toBeCloseTo(0.25, 6);
   expect(r.depth[1]).toBeCloseTo(0.25, 6);
   expect(Math.abs(r.phi[0] - 0.25)).toBeLessThanOrEqual(0.01);
@@ -214,14 +214,16 @@ test('a sand wall holds back surface water that has not soaked it', async ({ pag
     const { gameplay } = await import('/src/sim/params.ts');
     const base = sandbox('normal', { basin: false });
     // A 0.2 m ridge across the strip, and 20 L/s arriving above it for 60 s: far from overtopping.
-    const ridge = (y) => Math.max(0, 0.2 - 0.5 * Math.max(0, Math.abs(y + 0.5 - 150) - 3) * params.cellSize);
+    // Rows below are counted in the 5 cm cells the test was written for.
+    const c = 0.05 / params.cellSize;
+    const ridge = (y) => Math.max(0, 0.2 - 0.5 * Math.max(0, Math.abs(y + 0.5 - 150 * c) - 3 * c) * params.cellSize);
     const sand = (x, y) => gameplay.bedDepth + ridge(y);
     const phi = gameplay.startSaturation;
     const sim = makeSim({ ...base, sand, mixed: (x, y) => sand(x, y) * phi / (1 - phi), inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 3, rate: 0.02 } });
     await run(sim, 3600);
     const hw = await sim.readField('hw');
     let past = 0, upstream = 0;
-    hw.forEach((d, i) => { if (Math.floor(i / nx) > 165) past = Math.max(past, d); else if (Math.floor(i / nx) < 140) upstream = Math.max(upstream, d); });
+    hw.forEach((d, i) => { if (Math.floor(i / nx) > 165 * c) past = Math.max(past, d); else if (Math.floor(i / nx) < 140 * c) upstream = Math.max(upstream, d); });
     return { past, upstream };
   `);
   expect(r.upstream).toBeGreaterThan(1e-3);
@@ -235,11 +237,12 @@ test('the sandbox starts with a full basin behind a sand rim at the top end', as
     const sim = makeSim(sandbox('normal'));
     const [H, hs, hw, hm] = await Promise.all(['H', 'hs', 'hw', 'hwMixed'].map((f) => sim.readField(f)));
     const rimRow = Math.round(gameplay.basinLength / params.cellSize);
+    const c = Math.round(0.05 / params.cellSize);
     const x = nx >> 1;
     let rim = 0, below = 0, crest = 0;
-    for (let y = rimRow - 3; y <= rimRow + 3; y++) { rim = Math.max(rim, hs[y * nx + x] - gameplay.bedDepth); crest = Math.max(crest, H[y * nx + x] + hs[y * nx + x]); }
-    for (let i = (rimRow + 20) * nx; i < hw.length; i++) below = Math.max(below, hw[i]);
-    const i = (rimRow - 20) * nx + x;
+    for (let y = rimRow - 3 * c; y <= rimRow + 3 * c; y++) { rim = Math.max(rim, hs[y * nx + x] - gameplay.bedDepth); crest = Math.max(crest, H[y * nx + x] + hs[y * nx + x]); }
+    for (let i = (rimRow + 20 * c) * nx; i < hw.length; i++) below = Math.max(below, hw[i]);
+    const i = (rimRow - 20 * c) * nx + x;
     return { rim, behind: hw[i], freeboard: crest - (H[i] + hs[i] + hw[i]), below, floorSoaked: hm[i] === hs[i] };
   `);
   expect(r.rim).toBeGreaterThan(0.18);
@@ -273,7 +276,7 @@ test('left alone, the basin holds through the build and spills over during the f
     const past = async () => {
       const hw = await sim.readField('hw');
       let sum = 0;
-      for (let i = (rimRow + 12) * nx; i < hw.length; i++) sum += hw[i];
+      for (let i = (rimRow + Math.round(0.6 / params.cellSize)) * nx; i < hw.length; i++) sum += hw[i];
       return sum * params.cellSize ** 2 * 1000;
     };
     await run(sim, 60 * 60);

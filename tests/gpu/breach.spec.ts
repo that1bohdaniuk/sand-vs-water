@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { inPage, setup, type Grid } from './helpers';
 
-const small: Grid = { width: 96, height: 160 };
+const small: Grid = { width: 96, height: 160, cellSize: 0.05 };
 
 test.beforeEach(({ page }) => setup(page, small));
 

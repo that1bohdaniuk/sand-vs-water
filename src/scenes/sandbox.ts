@@ -9,15 +9,17 @@ const drops: Record<Difficulty, () => number> = {
   hard: () => gameplay.dropHard,
 };
 
-/** Side slope of the basin's rim, metres of height per metre, and half the width of its crest, cells. */
+/** Side slope of the basin's rim, metres of height per metre, and half the width of its crest, metres. */
 const rimSlope = 0.5;
-const crestHalfWidth = 3;
+const crestHalfWidth = 0.15;
 
 /**
  * A rim is never perfectly even. A repeatable ±4% wobble along it gives the water a few weak
  * spots, as in the dam scenes.
  */
-function unevenness(x: number): number {
+function unevenness(cell: number): number {
+  // Tuned on 5 cm cells; measured in those, the wobble keeps its shape at any resolution.
+  const x = (cell * params.cellSize) / 0.05;
   return 0.04 * (0.5 * Math.sin(x * 0.173) + 0.3 * Math.sin(x * 0.419 + 1.3) + 0.2 * Math.sin(x * 0.051 + 2.1));
 }
 
@@ -40,7 +42,7 @@ export function sandbox(difficulty: Difficulty, { basin = true } = {}): Scene {
   const rimRow = () => Math.round(gameplay.basinLength / params.cellSize);
   const rim = (x: number, y: number) => {
     if (!basin) return 0;
-    const fromCrest = Math.max(0, Math.abs(y + 0.5 - rimRow()) - crestHalfWidth) * params.cellSize;
+    const fromCrest = Math.max(0, Math.abs(y + 0.5 - rimRow()) * params.cellSize - crestHalfWidth);
     return Math.max(0, gameplay.rimHeight * (1 + unevenness(x)) - rimSlope * fromCrest);
   };
   const sand = (x: number, y: number) => gameplay.bedDepth + rim(x, y);

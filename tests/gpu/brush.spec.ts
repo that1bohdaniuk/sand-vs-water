@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { inPage, setup, type Grid } from './helpers';
 
 // A small sandbox, 4.8 x 8 m, so the tests that run the physics stay quick.
-const small: Grid = { width: 96, height: 160 };
+const small: Grid = { width: 96, height: 160, cellSize: 0.05 };
 
 test.beforeEach(({ page }) => setup(page, small));
 

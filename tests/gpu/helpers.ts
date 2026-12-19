@@ -1,12 +1,16 @@
 import type { Page } from '@playwright/test';
 
-export type Grid = { width: number; height: number };
+/** A grid in cells; `cellSize` (metres) defaults to the game's own. */
+export type Grid = { width: number; height: number; cellSize?: number };
 
-/** The square grid the baseline was built and tuned on. Tests with fixed cell positions use it. */
-export const square: Grid = { width: 256, height: 256 };
+/**
+ * The square grid the baseline was built and tuned on, with its 5 cm cells. Tests with fixed cell
+ * positions use it.
+ */
+export const square: Grid = { width: 256, height: 256, cellSize: 0.05 };
 
 /** The game's sandbox: 10.4 x 30 m. */
-export const strip: Grid = { width: 208, height: 600 };
+export const strip: Grid = { width: 416, height: 1200 };
 
 export const gridName = ({ width, height }: Grid) => `${width}x${height}`;
 
@@ -34,6 +38,7 @@ export async function setup(page: Page, grid?: Grid) {
       Object.assign(params, { gridWidth: width, gridHeight: height });
       Object.assign(window, { nx: width, ny: height });
     };
+    if (grid?.cellSize) params.cellSize = grid.cellSize;
     useGrid(grid?.width ?? params.gridWidth, grid?.height ?? params.gridHeight);
     const nx = () => params.gridWidth;
     Object.assign(window, {

@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { inPage, setup, square } from './helpers';
 
-test('the sandbox is a 208 x 600 strip of 8x8 tiles', async ({ page }) => {
+test('the sandbox is a 416 x 1200 strip of 8x8 tiles', async ({ page }) => {
   await setup(page);
   const r = await inPage<{ width: number; height: number; cells: number; tiles: number }>(page, `
     const sim = makeSim({});
     return { width: params.gridWidth, height: params.gridHeight, cells: (await sim.readField('hw')).length, tiles: await sim.activeTiles() };
   `);
-  expect(r).toEqual({ width: 208, height: 600, cells: 208 * 600, tiles: 26 * 75 });
+  expect(r).toEqual({ width: 416, height: 1200, cells: 416 * 1200, tiles: 52 * 150 });
 });
 
 test('a scene sees x run across the strip and y along it', async ({ page }) => {
@@ -19,7 +19,7 @@ test('a scene sees x run across the strip and y along it', async ({ page }) => {
     return { east: H[nx - 1], south: H[(ny - 1) * nx], expected: (nx - 1) / 1000 };
   `);
   expect(r.east).toBeCloseTo(r.expected, 6);
-  expect(r.south).toBeCloseTo(599, 6);
+  expect(r.south).toBeCloseTo(1199, 6);
 });
 
 test('water poured near each of the four edges stays in the strip', async ({ page }) => {
