@@ -327,19 +327,25 @@ test('carving through a wall lets water through; drawing sand across a channel s
     const stream = (sand) => makeSim({ terrain: valley, sand, inlet: { x0: 42, y0: 0, x1: 54, y1: 3, rate: 0.003 }, params: { infiltration: 0 } });
     const below = async (sim, row) => { const hw = await sim.readField('hw'); let s = 0; for (let i = row * nx; i < hw.length; i++) s += hw[i]; return s * dx * dx; };
 
-    // A sloped sand wall across the valley. In one copy a hand carves along the valley through it,
-    // back and forth, its ball kept full so the spoil lands on the banks.
+    // A sloped sand wall across the valley holds a pond behind it, 8 cm deep at the wall's foot and
+    // 5 cm below its crest. In one copy a hand carves a breach through the wall, three strokes side
+    // by side along the valley, back and forth, emptying its ball after each pass so no spoil lands
+    // back in the valley. (A slot narrower than the wall is tall caves in: that is the physics.)
     const wall = (x, y) => Math.max(0, 0.15 - 0.5 * Math.max(0, Math.abs(y + 0.5 - 60) - 3) * dx);
-    const closed = stream(wall);
-    const carved = stream(wall);
-    for (let pass = 0; pass < 30; pass++) {
-      carved.setLoad(0, { sand: g.sandCarry * L, sandWater: 0, water: 0 });
-      const ys = Array.from({ length: 61 }, (_, k) => 2.25 + 0.025 * (pass % 2 ? 60 - k : k));
-      stroke(carved, 0, 'sand', 'carve', 1, ys.map((y) => ({ x: 48.5 * dx, y })));
+    const pondTop = valley(48, 52) + 0.08;
+    const pond = (x, y) => (y < 52 ? Math.max(0, pondTop - valley(x, y) - wall(x, y)) : 0);
+    const walled = () => makeSim({ terrain: valley, sand: wall, water: pond, params: { infiltration: 0 } });
+    const closed = walled();
+    const carved = walled();
+    for (const x of [44.5, 48.5, 52.5]) {
+      for (let pass = 0; pass < 12; pass++) {
+        carved.setLoad(0, { sand: 0, sandWater: 0, water: 0 });
+        const ys = Array.from({ length: 61 }, (_, k) => 2.25 + 0.025 * (pass % 2 ? 60 - k : k));
+        stroke(carved, 0, 'sand', 'carve', 1, ys.map((y) => ({ x: x * dx, y })));
+      }
     }
-    // The stream takes some 400 steps to reach the wall; then it has 500 more to get past.
-    await run(closed, 900);
-    await run(carved, 900);
+    await run(closed, 300);
+    await run(carved, 300);
     const throughWall = await below(closed, 72);
     const throughCarved = await below(carved, 72);
 
