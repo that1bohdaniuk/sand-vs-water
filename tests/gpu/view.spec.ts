@@ -111,7 +111,8 @@ test('a round starts from the start screen and the HUD shows its phase, time and
   await startRound(page, 'Hard');
   await expect(page.getByRole('dialog', { name: 'Start a round' })).toBeHidden();
   const hud = page.locator('#hud');
-  await expect(hud).toContainText(/BUILD 0:5\d · the sand team builds, the water team waits/);
+  await expect(hud).toContainText(/BUILD 1:5\d · the sand team builds, the water team waits/);
+  await expect(hud).toContainText('Field ok · Well ok · House ok');
   await expect(hud).toContainText('Round 1 (hard) · side A plays sand, side B water · score A 0 : 0 B');
   await expect(hud).toContainText('You: sand hand 1 of 2 · empty hand');
   await page.keyboard.press('Tab');

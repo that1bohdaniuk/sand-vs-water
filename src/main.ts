@@ -5,10 +5,12 @@ import { initGPU, showError } from './gpu/device';
 import { ballOf, Ghost, soundLevels, type Ball } from './game/feel';
 import { Gesture, type Action } from './game/gesture';
 import { Hand, type Team } from './game/hand';
+import { phaseLine, rules, targetLine } from './game/hud';
 import { PanCamera } from './game/pan';
 import { advance, type Player } from './game/play';
 import { Round, type Side } from './game/round';
 import { createSound } from './game/sound';
+import type { TargetSample } from './game/targets';
 import { stepsFor } from './loop';
 import { follow, pointOnPlane } from './render/camera';
 import { createRenderer, type FlyingBall } from './render/renderer';
@@ -136,6 +138,7 @@ async function main() {
   const overlay = createOverlay(document.getElementById('overlay')!);
   const hud = document.getElementById('hud')!;
   const goal = trackGoal(simulator);
+  const onTargets = trackTargets(simulator);
   const hands = trackHands(simulator);
   const allowed = (team: Team) => (round ? round.toolsActive(team) : true);
 
@@ -174,6 +177,7 @@ async function main() {
       p.shift = mine && pointer.shift;
       p.holding = p === player && carried.sand + carried.water > 0;
     });
+    const sample = onTargets(frames);
     // The round's clock runs once a difficulty is chosen.
     const playing = round && startScreen.hidden;
     for (let i = 0; i < steps; i++) {
@@ -186,8 +190,8 @@ async function main() {
       advance(simulator, players, 1, () => (wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes }), allowed);
       if (player.action?.kind === 'throw') gestureShown.lastThrow = { at: now, action: player.action };
       players.forEach((p, k) => { if (p.action?.kind === 'throw') thrown[k] = ballOf(loads[k] ?? empty, p.hand.team); });
-      if (playing) round!.update(params.stepMs / 1000, goal());
-      // The source pours harder as the flood goes on.
+      if (playing) round!.update(params.stepMs / 1000, sample);
+      // The source pours in waves through the flood.
       if (round) simulator.setInletRate(round.sourceRate() / 1000);
     }
     follow(view.x, view.y, surfaceAt(view.x, view.y));
@@ -215,11 +219,11 @@ async function main() {
     const shape = ghost.update(player.action, carried, hand.tip);
     players.forEach((p, k) => sound.play(k, soundLevels(allowed(p.hand.team) ? p.action : undefined, balls[k], p.hand.team)));
     render(players.map((p) => p.hand), controlled, timer.writes('render'), {
-      balls, ghost: allowed(hand.team) ? shape : null, flights: [...flying.values()], time: now / 1000,
+      balls, ghost: allowed(hand.team) ? shape : null, flights: [...flying.values()], time: now / 1000, targets: scene.targets, damage: round?.targets.states.map((t) => t.damage),
     });
 
     timer.collect();
-    showHud(hud, round, playing ? goal() : 0, players, controlled, balls[controlled], carried, difficulty);
+    showHud(hud, round, players, controlled, balls[controlled], carried, difficulty);
     // Short lines, so the readout stays clear of the minimap.
     const status = [
       gpu,
@@ -238,6 +242,7 @@ async function main() {
 /** The start screen: the rules in brief and a difficulty to start a round with, and the simulation quality. Esc brings it back. */
 function createStartScreen(start: (difficulty: Difficulty) => void): HTMLElement {
   const screen = document.getElementById('start')!;
+  screen.querySelector('.rules')!.append(...rules().map((line) => Object.assign(document.createElement('div'), { textContent: line })));
   for (const difficulty of ['easy', 'normal', 'hard'] as const) {
     const button = Object.assign(document.createElement('button'), { textContent: toolName(difficulty) });
     button.addEventListener('click', () => start(difficulty));
@@ -257,8 +262,8 @@ function createStartScreen(start: (difficulty: Difficulty) => void): HTMLElement
   return screen;
 }
 
-/** The round at the top of the view: phase and time, litres through, score, and the hand you play and its ball. */
-function showHud(hud: HTMLElement, round: Round | null, litres: number, players: Player[], controlled: number, ball: Ball, carried: Load, difficulty: Difficulty) {
+/** The round at the top of the view: phase and wave, the targets, score, and the hand you play and its ball. */
+function showHud(hud: HTMLElement, round: Round | null, players: Player[], controlled: number, ball: Ball, carried: Load, difficulty: Difficulty) {
   const { hand } = players[controlled];
   const number = players.filter((p, k) => p.hand.team === hand.team && k <= controlled).length;
   const you = `You: ${hand.team} hand ${number} of ${handsPerSide} · ${describeBall(ball, carried, hand.team)}`;
@@ -266,12 +271,7 @@ function showHud(hud: HTMLElement, round: Round | null, litres: number, players:
   if (!round) {
     lines.push('Free play: every hand works, no clock', you);
   } else {
-    const seconds = Math.ceil(Math.max(0, round.timeLeft));
-    const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    const headline = round.phase === 'build' ? `BUILD ${time} · the sand team builds, the water team waits`
-      : round.phase === 'flood' ? `FLOOD ${time} · ${litres.toFixed(1)} of ${gameplay.winLiters} L past the far end · source ${Math.round(round.sourceRate())} L/s`
-      : `${round.winner === 'water' ? 'WATER' : 'SAND'} TEAM WINS · next round in ${time}, teams swap`;
-    lines.push(headline);
+    lines.push(phaseLine(round), targetLine(round));
     lines.push(`Round ${round.number} (${difficulty}) · side A plays ${round.sides.A}, side B ${round.sides.B} · score A ${round.score.A} : ${round.score.B} B`);
     lines.push(you);
   }
@@ -341,6 +341,19 @@ function trackHands(simulator: Simulator) {
       simulator.loads.then((l) => (loads = l)).finally(() => (reading = false));
     }
     return loads;
+  };
+}
+
+/** What is on the targets, measured every 10 frames without waiting for the answer. */
+function trackTargets(simulator: Simulator) {
+  let sample: TargetSample = { fieldWetShare: 0, wellLiters: 0, houseDepth: 0 };
+  let reading = false;
+  return (frame: number) => {
+    if (!reading && frame % 10 === 0) {
+      reading = true;
+      simulator.targetSample().then((s) => (sample = s)).finally(() => (reading = false));
+    }
+    return sample;
   };
 }
 

@@ -1,4 +1,5 @@
 import { cellsPer5cm, gameplay, in5cmCells, params } from '../sim/params';
+import { targetLayout } from '../game/targets';
 import type { Scene } from '../sim/simulator';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -23,19 +24,20 @@ function unevenness(x: number): number {
 
 /**
  * The game's sandbox: an even bed of wet sand on ground that falls steadily from the top row
- * (y = 0, where the tap is) to the far row, which is open: water reaching it leaves the sandbox
- * and counts towards the water team's goal. The difficulty sets how far the ground falls.
+ * (y = 0, where the tap is) to the far row, which is open: water reaching it leaves the sandbox.
+ * The difficulty sets how far the ground falls. The three targets lie along the way (targets.ts).
  *
  * At the top end a sand rim across the strip holds a basin of water, and a source pours into it
- * the whole round (gameplay.basin*, rimHeight, sourceRate): left alone it rises and spills, so the
+ * through the flood (gameplay.basin*, rimHeight, wave*Rate): left alone it rises and spills, so the
  * sand team has to raise the rim or lead the water off, and the water team has water to work with.
- * The basin's floor starts soaked, as sand under standing water is. `basin: false` leaves it out.
+ * The basin's floor starts soaked, as sand under standing water is. `basin: false` leaves it out, `targets: false` the
+ * targets.
  *
  * Water soaks into the sand at a limited rate instead of at once (params.soakInstantly), so water
  * runs over the wet sand instead of vanishing into it. Values are read from `gameplay` each time the
  * scene loads, so the debug panel's changes apply on Reset.
  */
-export function sandbox(difficulty: Difficulty, { basin = true } = {}): Scene {
+export function sandbox(difficulty: Difficulty, { basin = true, targets = true } = {}): Scene {
   const terrain = (_x: number, y: number) => (drops[difficulty]() * (params.gridHeight - 1 - y)) / (params.gridHeight - 1);
   const rimRow = () => Math.round(gameplay.basinLength / params.cellSize);
   const rim = (x: number, y: number) => {
@@ -55,8 +57,9 @@ export function sandbox(difficulty: Difficulty, { basin = true } = {}): Scene {
     water,
     // φ = mixed / (mixed + sand), so mixed = sand · φ / (1 - φ). Under the lake the sand is full.
     mixed: (x, y) => (water(x, y) > 0 ? sand(x, y) : (sand(x, y) * phi()) / (1 - phi())),
-    inlet: basin ? { x0: 0, y0: 0, x1: params.gridWidth - 1, y1: 4 * cellsPer5cm() - 1, rate: gameplay.sourceRate / 1000 } : undefined,
+    inlet: basin ? { x0: 0, y0: 0, x1: params.gridWidth - 1, y1: 4 * cellsPer5cm() - 1, rate: 0 } : undefined,
     drain: true,
+    get targets() { return targets ? targetLayout() : undefined; },
     params: { soakInstantly: false },
   };
 }

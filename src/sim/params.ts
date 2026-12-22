@@ -148,14 +148,11 @@ export const gameplay = {
    * The basin at the top end: a sand rim across the strip `basinLength` from the top edge,
    * `rimHeight` above the bed, holding a lake that starts `basinFreeboard` below the rim's crest.
    * The flow suits the 5.2 m strip: a wider strip has a bigger lake and needs more.
-   * A source pours `sourceRate` litres per second into it all round, so left alone it spills.
-   * Through the flood it rises steadily to `sourceRateEnd` at the end, so pressure builds.
+   * Through the flood a source pours into it in waves (wave*Rate below), so left alone it spills.
    */
   basinLength: 2.5,
   rimHeight: 0.2,
   basinFreeboard: 0.05,
-  sourceRate: 10,
-  sourceRateEnd: 20,
   /** Top speed of a hand, m/s: a running 10-12 year old. */
   handMaxSpeed: 4.5,
   /** How fast a hand speeds up or slows down, m/s². */
@@ -176,10 +173,37 @@ export const gameplay = {
   /** Radius of a hand's brush, metres, and where its soft edge starts (share of the radius). */
   brushRadius: 0.3,
   brushFalloff: 0.4,
-  /** The round: sand builds, then water floods; water wins with this many litres past the far end. */
-  buildTime: 60,
+  /** The round: sand builds, then water floods; water wins by ruining this many of the three targets. */
+  buildTime: 120,
   floodTime: 180,
-  winLiters: 50,
+  ruinedToWin: 2,
+  /** The flood's three waves: seconds each lasts, seconds of lull after each but the last, and the source's rates, L/s. */
+  waveTime: 50,
+  lullTime: 15,
+  wave1Rate: 30,
+  wave2Rate: 40,
+  wave3Rate: 50,
+  lullRate: 5,
+  /**
+   * Field: size across and along the strip and its middle's distance from the top, metres, against
+   * the left side. Ruined when more than `fieldShare` of it is under `fieldDepth` metres of water
+   * for `targetHold` seconds.
+   */
+  fieldWidth: 2,
+  fieldLength: 1.5,
+  fieldY: 14,
+  fieldDepth: 0.03,
+  fieldShare: 0.5,
+  /** Well: width, distance from the top and from the right side, metres. Ruined once `wellLimit` litres ran into it. */
+  wellWidth: 0.4,
+  wellY: 21,
+  wellFromSide: 1,
+  wellLimit: 20,
+  /** House: size and distance from the top, metres, in the middle. Ruined when the mean depth on it is above `houseDepth` metres for `targetHold` seconds. */
+  houseSize: 0.8,
+  houseY: 28,
+  houseDepth: 0.05,
+  targetHold: 3,
   /** Seconds the result shows before the teams swap and the next round starts. */
   resultTime: 6,
   /** Sand a hand holds, litres, and how fast it grabs, pours and carves sand at full strength, L/s. */

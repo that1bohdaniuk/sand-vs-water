@@ -1,5 +1,6 @@
 import { gameplay } from '../sim/params';
 import type { Team } from './hand';
+import { sourceRate, Targets, type TargetSample } from './targets';
 
 export type Phase = 'build' | 'flood' | 'result';
 
@@ -8,8 +9,8 @@ export type Side = 'A' | 'B';
 
 /**
  * One round after another (design spec, "How a round plays"): the sand team builds for
- * `buildTime`, then the water team attacks for `floodTime`. Water wins the moment `winLiters`
- * have crossed the far end; otherwise sand wins when the flood ends. The result shows for
+ * `buildTime`, then the water team attacks for `floodTime`. Water wins the moment `ruinedToWin`
+ * of the three targets are ruined; otherwise sand wins when the flood ends. The result shows for
  * `resultTime`, then the sides swap teams and the next round starts on a fresh sandbox
  * (`onNewRound`).
  */
@@ -20,6 +21,7 @@ export class Round {
   number = 1;
   sides: Record<Side, Team> = { A: 'sand', B: 'water' };
   score: Record<Side, number> = { A: 0, B: 0 };
+  targets = new Targets();
 
   constructor(private readonly onNewRound?: (round: Round) => void) {}
 
@@ -29,21 +31,24 @@ export class Round {
     return this.phase === 'flood';
   }
 
-  /**
-   * Litres per second the source pours now: `sourceRate` through the build and the result, rising
-   * in a straight line through the flood to `sourceRateEnd` at its end.
-   */
-  sourceRate(): number {
-    if (this.phase !== 'flood') return gameplay.sourceRate;
-    const done = Math.min(1, Math.max(0, 1 - this.timeLeft / gameplay.floodTime));
-    return gameplay.sourceRate + (gameplay.sourceRateEnd - gameplay.sourceRate) * done;
+  /** Seconds since the flood began, or null outside it. */
+  get floodTime(): number | null {
+    return this.phase === 'flood' ? Math.max(0, gameplay.floodTime - this.timeLeft) : null;
   }
 
-  /** Advances the clock by `dt` seconds, with `goalLiters` past the far end so far. */
-  update(dt: number, goalLiters: number): void {
-    if (this.phase === 'flood' && goalLiters >= gameplay.winLiters) {
-      this.finish('water');
-      return;
+  /** Litres per second the source pours now: the flood's waves, and nothing outside the flood. */
+  sourceRate(): number {
+    return this.floodTime === null ? 0 : sourceRate(this.floodTime);
+  }
+
+  /** Advances the clock by `dt` seconds, with this measured on the targets. */
+  update(dt: number, sample: TargetSample): void {
+    if (this.phase === 'flood') {
+      this.targets.update(sample, dt);
+      if (this.targets.ruined >= gameplay.ruinedToWin) {
+        this.finish('water');
+        return;
+      }
     }
     this.timeLeft -= dt;
     if (this.timeLeft > 1e-9) return;
@@ -70,6 +75,7 @@ export class Round {
     this.sides = { A: this.sides.B, B: this.sides.A };
     this.phase = 'build';
     this.winner = undefined;
+    this.targets = new Targets();
     this.timeLeft = gameplay.buildTime;
     this.onNewRound?.(this);
   }

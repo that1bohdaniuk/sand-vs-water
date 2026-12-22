@@ -47,6 +47,12 @@ struct View {
   // share of sand and wetness.
   flights: array<vec4f, 4>,
   flightLooks: array<vec4f, 4>,
+  // The targets (metres): rectangles as (x0, y0, x1, y1), the well's centre and radius, and their
+  // damage (field, well, house) from 0 to 1, ruined. All zero without targets.
+  field: vec4f,
+  house: vec4f,
+  well: vec4f,
+  damage: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -137,6 +143,51 @@ fn ghostAt(p: vec2f) -> f32 {
   return 0.28 * (1.0 - r * r) + 0.35 * outline;
 }
 
+// How far inside a rectangle a point is, metres (negative outside).
+fn inside(p: vec2f, r: vec4f) -> f32 {
+  let d = min(p - r.xy, r.zw - p);
+  return min(d.x, d.y);
+}
+
+// A target's paint: `whole` turning to `drowned` with damage; ruined, it is dark with a red cross.
+// `at` runs from -1 to 1 across it both ways.
+fn worn(whole: vec3f, drowned: vec3f, damage: f32, at: vec2f) -> vec3f {
+  if (damage < 1.0) { return mix(whole, drowned, damage); }
+  let cross = min(abs(at.x - at.y), abs(at.x + at.y)) < 0.16;
+  return select(0.45 * drowned, vec3f(0.85, 0.12, 0.08), cross);
+}
+
+fn middle(p: vec2f, r: vec4f) -> vec2f {
+  return (p - 0.5 * (r.xy + r.zw)) / (0.5 * (r.zw - r.xy));
+}
+
+// The targets, painted flat on whatever lies there: a field in green rows, a stone-ringed well and a
+// red-roofed house. Damage shows as the colours drown; a frame that turns from white to red as it
+// grows keeps them easy to find.
+fn withTargets(colour: vec3f, p: vec2f) -> vec3f {
+  let field = inside(p, view.field);
+  let house = inside(p, view.house);
+  let well = view.well.z - distance(p, view.well.xy);
+  let edge = 0.04;
+  if (field > 0.0 && view.field.z > 0.0) {
+    let row = abs(fract(p.y / 0.25) - 0.5) < 0.28;
+    let paint = worn(select(vec3f(0.36, 0.27, 0.14), vec3f(0.3, 0.62, 0.18), row), vec3f(0.2, 0.3, 0.36), view.damage.x, middle(p, view.field));
+    return mix(colour, select(paint, mix(vec3f(1.0), vec3f(1.0, 0.15, 0.1), view.damage.x), field < edge), 0.8);
+  }
+  if (house > 0.0 && view.house.z > 0.0) {
+    let at = middle(p, view.house);
+    let roof = select(vec3f(0.78, 0.25, 0.18), vec3f(0.62, 0.17, 0.13), at.y > 0.0);
+    let paint = select(worn(roof, vec3f(0.25, 0.28, 0.42), view.damage.z, at), vec3f(0.35, 0.1, 0.08), abs(at.y) < 0.05);
+    return mix(colour, select(paint, mix(vec3f(1.0), vec3f(1.0, 0.15, 0.1), view.damage.z), house < edge), 0.9);
+  }
+  if (well > -edge && view.well.z > 0.0) {
+    let stone = mix(vec3f(0.75, 0.74, 0.7), vec3f(1.0, 0.15, 0.1), view.damage.y);
+    let paint = worn(vec3f(0.06, 0.07, 0.1), vec3f(0.15, 0.4, 0.75), view.damage.y, (p - view.well.xy) / view.well.z);
+    return mix(colour, select(paint, stone, well < edge), 0.95);
+  }
+  return colour;
+}
+
 fn withGhost(colour: vec3f, p: vec2f) -> vec3f {
   let g = ghostAt(p);
   if (g <= 0.0) { return colour; }
@@ -145,12 +196,12 @@ fn withGhost(colour: vec3f, p: vec2f) -> vec3f {
 }
 
 @fragment fn groundFragment(in: Out) -> @location(0) vec4f {
-  return vec4f(withGhost(vec3f(0.42, 0.4, 0.36) * light(in.normal), in.place), 1.0);
+  return vec4f(withGhost(withTargets(vec3f(0.42, 0.4, 0.36), in.place) * light(in.normal), in.place), 1.0);
 }
 
 @fragment fn sandFragment(in: Out) -> @location(0) vec4f {
   if (in.thickness < 0.0005) { discard; }
-  let colour = mix(dryColour, wetColour, in.wetness);
+  let colour = withTargets(mix(dryColour, wetColour, in.wetness), in.place);
   return vec4f(withGhost(colour * light(in.normal), in.place), 1.0);
 }
 
@@ -261,6 +312,7 @@ struct Map {
       colour = mix(colour, vec3f(0.1, 0.35, 0.75), clamp(0.5 + water[i] * 10.0, 0.0, 0.95));
     }
   }
+  colour = withTargets(colour, at);
   // What the camera sees: a light frame.
   let line = 0.12;
   let inY = at.y > view.viewTop - line && at.y < view.viewBottom + line;

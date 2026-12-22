@@ -109,7 +109,7 @@ test('water released at the top of normal reaches the far edge and is counted th
   const r = await inPage<{ steps: number; goal: number; removed: number; poured: number; sand: number[]; hasNaN: boolean }>(page, `
     const { sandbox } = await import('/src/scenes/sandbox.ts');
     const rate = 1;
-    const sim = makeSim({ ...sandbox('normal', { basin: false }), inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 4 * scale - 1, rate } });
+    const sim = makeSim({ ...sandbox('normal', { basin: false, targets: false }), inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 4 * scale - 1, rate } });
     const start = await sim.stats();
     let steps = 0, goal = 0;
     while (steps < 9000 && goal < 50) {
@@ -174,7 +174,7 @@ test('on the sandbox, standing water soaks in at the limited rate, faster when d
     const rates = [], expected = [], water = [];
     for (const depth of [0.002, 0.05]) {
       // Flat ground, so the film stays put and only soaks in.
-      const sim = makeSim({ ...sandbox('normal', { basin: false }), terrain: () => 0, water: () => depth, drain: false });
+      const sim = makeSim({ ...sandbox('normal', { basin: false, targets: false }), terrain: () => 0, water: () => depth, drain: false });
       const before = await sim.readField('hwMixed');
       const start = (await sim.stats()).water;
       await run(sim, 60);
@@ -196,7 +196,7 @@ test('a stream a water team can pour runs down normal and scores', async ({ page
   test.setTimeout(360_000);
   const r = await inPage<{ goal: number; poured: number }>(page, `
     const { sandbox } = await import('/src/scenes/sandbox.ts');
-    const sim = makeSim(sandbox('normal', { basin: false }));
+    const sim = makeSim(sandbox('normal', { basin: false, targets: false }));
     // 5 L/s, about what two water players bring from the tap, for the 180 s flood phase.
     for (let s = 0; s < 180 * 60; s++) {
       sim.addWater(nx / 2, 6 * scale, 4 * scale, 0.005 / 60);
@@ -253,24 +253,28 @@ test('the sandbox starts with a full basin behind a sand rim at the top end', as
   expect(r.floorSoaked).toBe(true);
 });
 
-test('the source pours a constant flow into the basin', async ({ page }) => {
-  const r = await inPage<{ added: number; expected: number }>(page, `
+test('the source is off until its rate is set, then pours exactly that into the basin', async ({ page }) => {
+  const r = await inPage<{ idle: number; added: number; expected: number }>(page, `
     const { sandbox } = await import('/src/scenes/sandbox.ts');
-    const { gameplay } = await import('/src/sim/params.ts');
     const sim = makeSim(sandbox('normal'));
     const before = (await sim.stats()).water;
+    await run(sim, 60);
+    const idle = (await sim.stats()).water - before;
+    sim.setInletRate(0.03);
     await run(sim, 600);
-    return { added: (await sim.stats()).water + (await sim.goalLiters) / 1000 - before, expected: gameplay.sourceRate / 1000 * 10 };
+    return { idle, added: (await sim.stats()).water - before, expected: 0.03 * 10 };
   `);
+  expect(Math.abs(r.idle)).toBeLessThan(1e-4);
   expect(Math.abs(r.added - r.expected) / r.expected).toBeLessThan(1e-3);
 });
 
-test('left alone, the basin holds through the build and spills over during the flood', async ({ page }) => {
+test('left alone, the basin holds through the build and spills over in the first wave', async ({ page }) => {
   test.setTimeout(600_000);
   const r = await inPage<{ afterBuild: number; spilledAt: number | null }>(page, `
     const { sandbox } = await import('/src/scenes/sandbox.ts');
     const { gameplay } = await import('/src/sim/params.ts');
-    const sim = makeSim(sandbox('normal'));
+    const { sourceRate } = await import('/src/game/targets.ts');
+    const sim = makeSim(sandbox('normal', { targets: false }));
     const rimRow = Math.round(gameplay.basinLength / params.cellSize);
     // Surface water that got past the rim, litres.
     const past = async () => {
@@ -279,10 +283,12 @@ test('left alone, the basin holds through the build and spills over during the f
       for (let i = (rimRow + 12 * scale) * nx; i < hw.length; i++) sum += hw[i];
       return sum * params.cellSize ** 2 * 1000;
     };
-    await run(sim, 60 * 60);
+    await run(sim, gameplay.buildTime * 60);
     const afterBuild = await past();
     let spilledAt = null;
-    for (let t = 65; t <= 240 && spilledAt === null; t += 5) {
+    // Seconds into the flood.
+    for (let t = 5; t <= gameplay.floodTime && spilledAt === null; t += 5) {
+      sim.setInletRate(sourceRate(t - 5) / 1000);
       await run(sim, 300);
       if (await past() > 10) spilledAt = t;
     }
@@ -291,6 +297,6 @@ test('left alone, the basin holds through the build and spills over during the f
   console.log('basin', JSON.stringify(r));
   expect(r.afterBuild).toBeLessThan(1);
   expect(r.spilledAt).not.toBeNull();
-  expect(r.spilledAt!).toBeLessThan(200);
+  expect(r.spilledAt!).toBeLessThan(65);
 });
 });

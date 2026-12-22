@@ -20,15 +20,19 @@ test('every simulation shader compiles without errors or warnings', async ({ pag
   expect(messages).toEqual([]);
 });
 
-test('the brush shader compiles without errors or warnings', async ({ page }) => {
+test('the brush and target shaders compile without errors or warnings', async ({ page }) => {
   await page.goto('/');
   const messages = await page.evaluate(async () => {
     const { initGPU } = await import('/src/gpu/device.ts');
     const device = await initGPU();
     const load = async (name: string) => (await import(`/src/sim/shaders/${name}.wgsl?raw`)).default as string;
-    const code = (await load('common')) + (await load('plasticity')) + (await load('brush'));
-    const info = await device.createShaderModule({ code }).getCompilationInfo();
-    return info.messages.map((m) => `brush:${m.lineNum}: ${m.type} ${m.message}`);
+    const found: string[] = [];
+    for (const name of ['brush', 'targets']) {
+      const code = (await load('common')) + (await load('plasticity')) + (await load(name));
+      const info = await device.createShaderModule({ code }).getCompilationInfo();
+      for (const m of info.messages) found.push(`${name}:${m.lineNum}: ${m.type} ${m.message}`);
+    }
+    return found;
   });
   expect(messages).toEqual([]);
 });

@@ -1,5 +1,6 @@
 import { ghostSegments, type Ball, type GhostShape } from '../game/feel';
 import type { Hand, Vec2 } from '../game/hand';
+import type { TargetLayout } from '../game/targets';
 import { gameplay, params } from '../sim/params';
 import type { Simulator } from '../sim/simulator';
 import { camera, visibleStretch } from './camera';
@@ -7,7 +8,7 @@ import code from './surface.wgsl?raw';
 
 /** Most hands drawn (surface.wgsl's View.hands). */
 const maxHands = 4;
-const viewBytes = 688;
+const viewBytes = 752;
 /** Hands' balls, the grains each trickles while pouring, then balls in flight (surface.wgsl's ballVertex). */
 const ballInstances = maxHands + maxHands * 12 + maxHands;
 
@@ -16,9 +17,10 @@ export type FlyingBall = { from: Vec2; landing: Vec2; progress: number; ball: Ba
 
 /**
  * What the hands show besides their rings: each hand's ball, the ghost ridge, balls in flight,
- * and the time (seconds) for the trickle.
+ * the time (seconds) for the trickle, and the targets with their damage (field, well, house; 1 is
+ * ruined).
  */
-export type Feel = { balls: Ball[]; ghost: GhostShape | null; flights: FlyingBall[]; time: number };
+export type Feel = { balls: Ball[]; ghost: GhostShape | null; flights: FlyingBall[]; time: number; targets?: TargetLayout; damage?: number[] };
 
 /** How high a thrown ball's arc rises above the ground at its middle, metres. */
 export const arcHeight = (distance: number) => 0.2 + 0.25 * distance;
@@ -92,6 +94,14 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
       ]);
       new Float32Array(data, 624 + 16 * k, 2).set([f.ball.sandShare, f.ball.wetness]);
     });
+    if (feel.targets) {
+      const { field, well, house } = feel.targets;
+      const [fieldDamage, wellDamage, houseDamage] = feel.damage ?? [0, 0, 0];
+      new Float32Array(data, 688, 16).set([
+        field.x0, field.y0, field.x1, field.y1, house.x0, house.y0, house.x1, house.y1,
+        well.x, well.y, well.radius, 0, fieldDamage, wellDamage, houseDamage, 0,
+      ]);
+    }
     device.queue.writeBuffer(uniforms, 0, data);
   };
 

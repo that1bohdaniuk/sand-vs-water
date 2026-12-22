@@ -44,6 +44,11 @@ struct Brush {
   // 1 while the fingertip is in the tap zone beyond the top edge.
   inTap: u32,
   wakeSteps: u32,
+  // The targets (metres): rectangles as (x0, y0, x1, y1), then the well's centre and radius. No hand
+  // changes the sand on them. All zero without targets.
+  field: vec4f,
+  house: vec4f,
+  well: vec4f,
 }
 
 @group(0) @binding(1) var<uniform> B: Brush;
@@ -144,6 +149,18 @@ fn weight(c: vec2i) -> f32 {
   return 1.0 - smoothstep(B.falloff * B.radius, B.radius, d);
 }
 
+// Whether a cell is on a target, where the sand is off limits.
+fn onTarget(c: vec2i) -> bool {
+  let p = (vec2f(c) + 0.5) * P.dx;
+  return (all(p > B.field.xy) && all(p < B.field.zw)) || (all(p > B.house.xy) && all(p < B.house.zw))
+    || distance(p, B.well.xy) < B.well.z;
+}
+
+// The falloff for everything that changes sand: nothing on a target.
+fn sandWeight(c: vec2i) -> f32 {
+  return select(weight(c), 0.0, onTarget(c));
+}
+
 // A brush that changes a tile makes it simulated again (see activity.wgsl).
 fn wake(c: vec2i) {
   activity[u32(c.y / 8) * (P.width / 8u) + u32(c.x / 8)] = B.wakeSteps;
@@ -201,7 +218,7 @@ fn sandUnder(k: u32, b: Box) -> vec4f {
   var here = vec4f(0.0);
   for (var n = k; n < count(b); n += THREADS) {
     let c = cellAt(b, n);
-    let w = weight(c);
+    let w = sandWeight(c);
     here += vec4f(w * hs[index(c.x, c.y)], w, 0.0, 0.0);
   }
   return total(k, here);
@@ -214,7 +231,7 @@ fn digSand(k: u32, b: Box, depth: f32) -> vec4f {
   var taken = vec4f(0.0);
   for (var n = k; n < count(b); n += THREADS) {
     let c = cellAt(b, n);
-    let w = weight(c);
+    let w = sandWeight(c);
     let i = index(c.x, c.y);
     if (w > 0.0 && hs[i] > 0.0) {
       taken += vec4f(takeSand(i, min(1.0, w * depth / hs[i])), 0.0, 0.0);
@@ -258,7 +275,7 @@ fn carve(k: u32, load: Load) {
     let d = vec2f(cellAt(b, n)) + 0.5 - B.start;
     let a = dot(d, along);
     let p = dot(d, side);
-    if (a >= -reach && a <= len + reach && abs(p) > reach && abs(p) <= reach + B.bankWidth) {
+    if (a >= -reach && a <= len + reach && abs(p) > reach && abs(p) <= reach + B.bankWidth && !onTarget(cellAt(b, n))) {
       banks += select(vec4f(0.0, 1.0, 0.0, 0.0), vec4f(1.0, 0.0, 0.0, 0.0), p > 0.0);
     }
   }
@@ -287,7 +304,7 @@ fn carve(k: u32, load: Load) {
     let d = vec2f(c) + 0.5 - B.start;
     let a = dot(d, along);
     let p = dot(d, side);
-    if (a >= -reach && a <= len + reach && abs(p) > reach && abs(p) <= reach + B.bankWidth) {
+    if (a >= -reach && a <= len + reach && abs(p) > reach && abs(p) <= reach + B.bankWidth && !onTarget(c)) {
       let s = select(split.y / sides.y, split.x / sides.x, p > 0.0);
       depositSand(index(c.x, c.y), spoil.x * s, spoil.y * s);
       wake(c);
@@ -309,7 +326,7 @@ fn spreadSand(k: u32, load: Load, amount: f32) {
   var given = vec4f(0.0);
   for (var n = k; n < count(b); n += THREADS) {
     let c = cellAt(b, n);
-    let w = weight(c);
+    let w = sandWeight(c);
     if (w > 0.0) {
       let i = index(c.x, c.y);
       let before = vec2f(hs[i], hm[i]);
@@ -329,7 +346,7 @@ fn spreadSand(k: u32, load: Load, amount: f32) {
 // How much pat would change a cell's sand height before it is balanced (see pat).
 fn patRaw(c: vec2i, aim: f32, close: f32) -> f32 {
   let i = index(c.x, c.y);
-  return weight(c) * close * (aim - (ground[i] + hs[i]));
+  return sandWeight(c) * close * (aim - (ground[i] + hs[i]));
 }
 
 // Pat: smooths the patch toward the target height and packs it. Sand only moves within the brush:
@@ -340,7 +357,7 @@ fn pat(k: u32) {
   var sums = vec4f(0.0);
   for (var n = k; n < count(b); n += THREADS) {
     let c = cellAt(b, n);
-    let w = weight(c);
+    let w = sandWeight(c);
     let i = index(c.x, c.y);
     sums += vec4f(w, w * (ground[i] + hs[i]), 0.0, 0.0);
   }
@@ -357,7 +374,7 @@ fn pat(k: u32) {
   var sides = vec4f(0.0);
   for (var n = k; n < count(b); n += THREADS) {
     let c = cellAt(b, n);
-    let d = patRaw(c, aim, close) - weight(c) * mean;
+    let d = patRaw(c, aim, close) - sandWeight(c) * mean;
     sides += select(vec4f(0.0, min(-d, hs[index(c.x, c.y)]), 0.0, 0.0), vec4f(d, 0.0, 0.0, 0.0), d > 0.0);
   }
   let moving = total(k, sides);
@@ -368,7 +385,7 @@ fn pat(k: u32) {
     for (var n = k; n < count(b); n += THREADS) {
       let c = cellAt(b, n);
       let i = index(c.x, c.y);
-      let d = patRaw(c, aim, close) - weight(c) * mean;
+      let d = patRaw(c, aim, close) - sandWeight(c) * mean;
       if (d < 0.0 && hs[i] > 0.0) {
         taken += vec4f(takeSand(i, min(1.0, min(-d, hs[i]) * toGive / hs[i])), 0.0, 0.0);
         wake(c);
@@ -377,7 +394,7 @@ fn pat(k: u32) {
     let got = total(k, taken);
     for (var n = k; n < count(b); n += THREADS) {
       let c = cellAt(b, n);
-      let d = patRaw(c, aim, close) - weight(c) * mean;
+      let d = patRaw(c, aim, close) - sandWeight(c) * mean;
       if (d > 0.0) {
         let add = d / moving.x * got.x;
         depositSand(index(c.x, c.y), add, got.y * add / max(got.x, 1e-30));
@@ -389,7 +406,7 @@ fn pat(k: u32) {
   for (var n = k; n < count(b); n += THREADS) {
     let c = cellAt(b, n);
     let i = index(c.x, c.y);
-    let w = weight(c);
+    let w = sandWeight(c);
     if (w > 0.0 && hs[i] > P.dryDepth) {
       pack[i] = min(B.packMax, pack[i] + w * B.packRate * B.strength * B.dt);
       wake(c);
@@ -519,10 +536,10 @@ fn pushMain(@builtin(local_invocation_index) k: u32) {
     let south = c.y < lastY();
     let e = select(i, index(c.x + 1, c.y), east);
     let s = select(i, index(c.x, c.y + 1), south);
-    if (sand) {
+    if (sand && !onTarget(c)) {
       var v = velS[i];
-      if (east && (hs[i] > P.dryDepth || hs[e] > P.dryDepth)) { v.x = towards(v.x, drag.x); }
-      if (south && (hs[i] > P.dryDepth || hs[s] > P.dryDepth)) { v.y = towards(v.y, drag.y); }
+      if (east && !onTarget(c + vec2i(1, 0)) && (hs[i] > P.dryDepth || hs[e] > P.dryDepth)) { v.x = towards(v.x, drag.x); }
+      if (south && !onTarget(c + vec2i(0, 1)) && (hs[i] > P.dryDepth || hs[s] > P.dryDepth)) { v.y = towards(v.y, drag.y); }
       velS[i] = v;
     }
     var u = velW[i];
