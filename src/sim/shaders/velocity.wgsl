@@ -60,15 +60,17 @@ fn sampleV(p: vec2f) -> f32 {
   return mix(mix(vAt(b.x, b.y), vAt(b.x + 1, b.y), f.x), mix(vAt(b.x, b.y + 1), vAt(b.x + 1, b.y + 1), f.x), f.y);
 }
 
-// New speed on the face between cells a and b (b is east or south of a).
-fn faceSpeed(advected: f32, a: u32, b: u32) -> f32 {
+// New speed on the face between cells a and b (b is east or south of a), blocked up to `barrier`.
+fn faceSpeed(advected: f32, a: u32, b: u32, barrier: f32) -> f32 {
   let wetA = h[a] > P.dryDepth;
   let wetB = h[b] > P.dryDepth;
   // Nothing moves where the layer is absent on both sides, or against higher ground on the empty side.
   if (!wetA && !wetB) { return 0.0; }
   if (!wetB && top(a) <= bottom(b)) { return 0.0; }
   if (!wetA && top(b) <= bottom(a)) { return 0.0; }
-  let speed = advected - P.dt * P.gravity * (level(b) - level(a)) / P.dx;
+  // Below a barrier's top nothing moves; above it, only what stands higher drives the flow.
+  if (top(a) <= barrier && top(b) <= barrier) { return 0.0; }
+  let speed = advected - P.dt * P.gravity * (max(level(b), barrier) - max(level(a), barrier)) / P.dx;
   return clamp(speed, -P.maxSpeed, P.maxSpeed);
 }
 
@@ -90,12 +92,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (x < lastX()) {
     let at = vec2f(f32(x) + 1.0, f32(y) + 0.5);
     let back = at - cellsPerStep * vec2f(vel[i].x, sampleV(at));
-    out.x = faceSpeed(sampleU(back), i, index(x + 1, y));
+    out.x = faceSpeed(sampleU(back), i, index(x + 1, y), barrierTop(x, y, 0u));
   }
   if (y < lastY()) {
     let at = vec2f(f32(x) + 0.5, f32(y) + 1.0);
     let back = at - cellsPerStep * vec2f(sampleU(at), vel[i].y);
-    out.y = faceSpeed(sampleV(back), i, index(x, y + 1));
+    out.y = faceSpeed(sampleV(back), i, index(x, y + 1), barrierTop(x, y, 1u));
   }
   velOut[i] = out;
 }

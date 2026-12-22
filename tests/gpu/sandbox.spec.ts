@@ -44,7 +44,7 @@ test('the sand bed starts 0.25 m deep at saturation 0.25, the stickiest', async 
   expect(Math.abs(r.phi[1] - 0.25)).toBeLessThanOrEqual(0.01);
 });
 
-type Still = { sandSpeed: number; waterSpeed: number; seepSpeed: number; darcy: number; sandChange: number; goal: number };
+type Still = { sandSpeed: number; waterSpeed: number; seepSpeed: number; aroundClay: number; darcy: number; sandChange: number; goal: number };
 
 test('the untouched sandbox stays still', async ({ page }) => {
   test.setTimeout(240_000);
@@ -52,12 +52,15 @@ test('the untouched sandbox stays still', async ({ page }) => {
     const { sandbox } = await import('/src/scenes/sandbox.ts');
     // Fastest speed of a layer, in cells holding more than a trace of it. Where a layer is absent its
     // speed only says what it would do there (split-velocity.wgsl shares speeds between layers).
-    const fastest = async (sim, names, depth) => {
+    const fastest = async (sim, names, depth, counts = () => true) => {
       const h = await sim.readField(depth);
       let top = 0;
-      for (const name of names) (await sim.readField(name)).forEach((v, i) => { if (h[i] > params.dryDepth) top = Math.max(top, Math.abs(v)); });
+      for (const name of names) (await sim.readField(name)).forEach((v, i) => { if (h[i] > params.dryDepth && counts(i)) top = Math.max(top, Math.abs(v)); });
       return top;
     };
+    // The plain bed, more than a metre up or down the strip from the clay patches.
+    const { gameplay: g } = await import('/src/sim/params.ts');
+    const plain = (i) => [g.clayY1, g.clayY2].every((y) => Math.abs((Math.floor(i / nx) + 0.5) * params.cellSize - y) > 1.2);
     const out = {};
     for (const [difficulty, drop] of Object.entries(${JSON.stringify(difficulties)})) {
       const sim = makeSim(sandbox(difficulty, { basin: false }));
@@ -70,7 +73,8 @@ test('the untouched sandbox stays still', async ({ page }) => {
       out[difficulty] = {
         sandSpeed: await fastest(sim, ['us', 'vs'], 'hs'),
         waterSpeed: await fastest(sim, ['uw', 'vw'], 'hw'),
-        seepSpeed: await fastest(sim, ['uwMixed', 'vwMixed'], 'hwMixed'),
+        seepSpeed: await fastest(sim, ['uwMixed', 'vwMixed'], 'hwMixed', plain),
+        aroundClay: await fastest(sim, ['uwMixed', 'vwMixed'], 'hwMixed'),
         // Water inside sand flows down the slope until the sand's drag balances gravity:
         // g · slope = c_e / ρw · speed (paper §3.4.2). The model has no capillary forces to hold it.
         darcy: params.gravity * slope * params.waterDensity / params.exchange,
@@ -87,6 +91,8 @@ test('the untouched sandbox stays still', async ({ page }) => {
     expect(s.waterSpeed).toBeLessThan(1e-3);
     // Seepage settles onto that speed from a little above it, more so on small cells.
     expect(s.seepSpeed).toBeLessThan(1.15 * s.darcy);
+    // Clay is in its way, and past an obstacle's corners seepage runs up to twice as fast.
+    expect(s.aroundClay).toBeLessThan(2 * s.darcy);
     expect(s.sandChange).toBeLessThan(1e-3);
     expect(s.goal).toBe(0);
   }

@@ -236,6 +236,18 @@ export const gameplay = {
   clayFromSide: 0.3,
   clayY1: 10,
   clayY2: 20,
+  /**
+   * Shovels: the blade's width and how far its top stands above the sand where it is planted, metres.
+   * It falls after `shovelTipTime` seconds in a row under more than `shovelLimit` newtons. A hand
+   * within `shovelGrab` metres of one picks it up. The rack: the first shovel's middle, metres.
+   */
+  shovelWidth: 0.6,
+  shovelHeight: 0.4,
+  shovelLimit: 250,
+  shovelTipTime: 0.5,
+  shovelGrab: 0.15,
+  rackX: 0.4,
+  rackY: 15.1,
   /** Throw: how far the ball lands at full strength, metres, and how long it flies, seconds (sets the water's speed). */
   throwRange: 3,
   throwFlight: 0.4,

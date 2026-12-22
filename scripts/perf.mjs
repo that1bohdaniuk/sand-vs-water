@@ -78,8 +78,12 @@ async function measure(quality) {
   const busiest = 'Sandbox normal, stream and four hands working';
   scenes[busiest] = scenes['Sandbox normal, stream reaching the far end'];
   warmup[busiest] = 1800;
+  // And with four shovels planted in the stream, their loads read as often as the game does.
+  const shovelled = 'Sandbox normal, stream, four hands and four shovels';
+  scenes[shovelled] = scenes[busiest];
+  warmup[shovelled] = 1800;
   const handsAt = (name, step) => {
-    if (name !== busiest) return [];
+    if (name !== busiest && name !== shovelled) return [];
     const at = (s) => Math.sin(s / 40);
     const stroke = (x, y, s) => ({ from: { x: x(s - 1), y: y(s - 1) }, to: { x: x(s), y: y(s) } });
     const along = (from, to) => { const d = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / d, y: (to.y - from.y) / d }; };
@@ -101,12 +105,16 @@ async function measure(quality) {
     if (hands.length) [0, 1].forEach((k) => sim.setLoad(k, { sand: 0.03, sandWater: 0, water: 0 }));
     hands.forEach(([team, action], k) => sim.apply(k, team, action));
     sim.step(timing);
+    if (name === shovelled) void sim.shovelLoads();
   };
   const out = {};
   for (const [name, scene] of Object.entries(scenes)) for (const skip of [false, true]) {
     Object.assign(params, defaults, { skipIdleTiles: skip });
     const sim = new Simulator(device);
     sim.load(scene);
+    if (name === shovelled) {
+      [6, 11, 17, 23].forEach((y, id) => sim.setBarrier(id, { x: 0.5 * strip.width - 0.25, y: y - 0.1 }, { x: 0.5 * strip.width + 0.25, y: y + 0.1 }, 0.8));
+    }
     for (let i = 0; i < (warmup[name] ?? 120); i++) {
       step(sim, name);
       if (i % 200 === 199) await device.queue.onSubmittedWorkDone();

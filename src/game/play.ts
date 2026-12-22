@@ -2,6 +2,7 @@ import { params } from '../sim/params';
 import type { Simulator, StepTiming } from '../sim/simulator';
 import { Gesture, type Action } from './gesture';
 import type { Hand, Team, Vec2 } from './hand';
+import type { Shovels } from './shovel';
 
 /**
  * A hand, where its player points, and the buttons: `held` is the left button, `right` the right
@@ -32,15 +33,19 @@ export function advance(
   timing?: () => StepTiming | undefined,
   /** Whether a team's tools work now (the round's phase); all do without it. */
   allowed: (team: Team) => boolean = () => true,
+  /** The shovels: a hand busy with one moves no sand. */
+  shovels?: Shovels,
 ): void {
   const dt = params.stepMs / 1000;
   for (let s = 0; s < steps; s++) {
     players.forEach((player, k) => {
       const { hand, target } = player;
       hand.update(target, dt);
+      const busy = shovels && allowed(hand.team)
+        && shovels.handle(k, hand.team, { left: player.held, right: player.right ?? false, empty: !player.holding }, hand.tip);
       player.gesture ??= new Gesture();
       const action = player.gesture.update(
-        { left: player.held, right: player.right ?? false, shift: player.shift ?? false, pointer: target, holding: player.holding },
+        { left: !busy && player.held, right: !busy && (player.right ?? false), shift: player.shift ?? false, pointer: target, holding: player.holding },
         hand.tip, dt);
       player.action = action;
       // Outside its team's phase a hand still moves, but its actions do nothing.

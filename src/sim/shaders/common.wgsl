@@ -94,6 +94,25 @@ fn tileActive(x: i32, y: i32) -> bool {
   return activeTiles[u32(y / 8) * (P.width / 8u) + u32(x / 8)] != 0u;
 }
 
+// Barriers standing in the sandbox (shovels, the sluice's gate): the elevation in metres up to which
+// each cell's east face (x) and south face (y) is blocked, from bedrock up; NO_BARRIER where nothing
+// stands. The ground's height is in z, for passes that don't bind it.
+@group(1) @binding(1) var barrier: texture_2d<f32>;
+const NO_BARRIER = -1000.0;
+
+fn barrierTop(x: i32, y: i32, axis: u32) -> f32 {
+  return textureLoad(barrier, vec2i(x, y), 0)[axis];
+}
+
+fn groundAt(x: i32, y: i32) -> f32 {
+  return textureLoad(barrier, vec2i(x, y), 0).z;
+}
+
+// How much of a layer `h` deep standing at `bottom` is above a barrier's top, and so can cross it.
+fn passing(h: f32, bottom: f32, top: f32) -> f32 {
+  return clamp(bottom + h - top, 0.0, h);
+}
+
 // Whether something may cross between cells a and b. Idle tiles change nothing, so their border
 // with simulated tiles acts as a wall and nothing appears or vanishes there.
 fn bothActive(a: vec2i, b: vec2i) -> bool {

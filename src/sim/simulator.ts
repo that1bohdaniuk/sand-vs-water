@@ -16,8 +16,10 @@ import frictionCode from './shaders/friction.wgsl?raw';
 import heightCode from './shaders/height.wgsl?raw';
 import internalForceCode from './shaders/internal-force.wgsl?raw';
 import plasticity from './shaders/plasticity.wgsl?raw';
+import plateLoadCode from './shaders/plate-load.wgsl?raw';
 import pourCode from './shaders/pour.wgsl?raw';
 import projectStressCode from './shaders/project-stress.wgsl?raw';
+import { blockedFaces } from './barrier';
 import sandHeightCode from './shaders/sand-height.wgsl?raw';
 import splitHeightCode from './shaders/split-height.wgsl?raw';
 import splitVelocityCode from './shaders/split-velocity.wgsl?raw';
@@ -120,11 +122,24 @@ type PassSpec = {
   over?: 'cells' | 'tiles';
   /** Whether the pass leaves idle tiles alone (and so binds the active-tile flags). */
   idleAware?: boolean;
+  /** Whether the pass reads the barriers. */
+  barriers?: boolean;
 };
 
 type Pass = { name: string; pipeline: GPUComputePipeline; groups: GPUBindGroup[]; workgroups: [number, number] };
 
 type Parity = Record<PairName, number>;
+
+/** Shovels whose load is measured (barriers 0 to 3), the most faces each may block, and bytes of plate-load.wgsl's Plate. */
+const plates = 4;
+const plateFaces = 120;
+const plateBytes = 32 + 4 * plateFaces;
+
+/** common.wgsl's NO_BARRIER. */
+const noBarrier = -1000;
+
+/** A barrier: the faces it blocks (cell index * 2, plus 1 for the south face) up to `top`, and the way across it. */
+type Barrier = { faces: number[]; top: number; normal: Vec2 };
 
 /** Bytes of common.wgsl's Params, rounded up to a multiple of 16. */
 const uniformBytes = 128;
@@ -199,6 +214,14 @@ export class Simulator {
   private readonly measurePasses: Pass[];
   /** What each hand holds (brush.wgsl's Load), and each hand's brush settings. */
   private readonly loadBuffer: GPUBuffer;
+  /** Per cell: the barrier tops on its east and south faces and the ground's height (common.wgsl's `barrier`), and a copy here. */
+  private readonly barrierTexture: GPUTexture;
+  private readonly barrierData: Float32Array<ArrayBuffer>;
+  private readonly barriers = new Map<number, Barrier>();
+  /** Where the shovels stand and the loads on them (plate-load.wgsl). */
+  private readonly plateBuffer: GPUBuffer;
+  private readonly plateLoads: GPUBuffer;
+  private readonly platePasses: Pass[];
   private readonly brushUniforms: GPUBuffer[];
   private readonly brushPipelines: Record<BrushEntry, GPUComputePipeline>;
   /** Bind groups by entry point, then hand, then buffer arrangement. */
@@ -221,6 +244,11 @@ export class Simulator {
     this.waterUniforms = uniform(uniformBytes);
     this.sandUniforms = uniform(uniformBytes);
     this.pourUniforms = uniform(48);
+
+    this.barrierTexture = device.createTexture({
+      size: [this.width, this.height], format: 'rgba32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    this.barrierData = new Float32Array(4 * this.width * this.height);
 
     const pipeline = (code: string, constants?: Record<string, number>) => device.createComputePipeline({
       layout: 'auto',
@@ -246,22 +274,22 @@ export class Simulator {
       { ...spec('active tiles', pipeline(activeTilesCode), [activity], [active]), over: 'tiles', idleAware: false },
     ];
     // Algorithm 1 of the paper, one water substep. Pass names group the paper's steps for timing.
-    const waterSubstep = [
-      spec('diffuse water', pipeline(diffuseCode), ['hwMixed', 'velM', 'hs', 'pack'], ['hwMixed', 'velM']),
-      spec('water height', height, ['hw', 'velW'], ['hw']),
-      spec('water height', height, ['hwMixed', 'velM'], ['hwMixed']),
+    const waterSubstep: PassSpec[] = [
+      { ...spec('diffuse water', pipeline(diffuseCode), ['hwMixed', 'velM', 'hs', 'pack'], ['hwMixed', 'velM']), barriers: true },
+      { ...spec('water height', height, ['hw', 'velW', 'hs'], ['hw']), barriers: true },
+      { ...spec('water height', height, ['hwMixed', 'velM', zero], ['hwMixed']), barriers: true },
       ...split,
-      spec('water velocity', velocity[0], [H, 'hwMixed', 'hw', zero, 'velW', 'hs'], ['velW']),
-      spec('water velocity', velocity[1], [H, zero, 'hwMixed', 'hw', 'velM', 'hs'], ['velM']),
+      { ...spec('water velocity', velocity[0], [H, 'hwMixed', 'hw', zero, 'velW', 'hs'], ['velW']), barriers: true },
+      { ...spec('water velocity', velocity[1], [H, zero, 'hwMixed', 'hw', 'velM', 'hs'], ['velM']), barriers: true },
     ];
     // The `for i ← 1 to T` loop, with a sand time step of 1/T.
-    const sandSubstep = [
+    const sandSubstep: PassSpec[] = [
       spec('extrapolate boundary', pipeline(extrapolateCode), ['hs', 'velS', 'deform'], ['velS', 'deform'], sand),
-      spec('sand height', pipeline(sandHeightCode), ['hs', 'velS', 'deform', 'pack'], ['hs', 'deform', 'pack'], sand),
-      spec('sand velocity', velocity[2], [H, zero, 'hs', 'hw', 'velS', 'hs'], ['velS'], sand),
+      { ...spec('sand height', pipeline(sandHeightCode), ['hs', 'velS', 'deform', 'pack'], ['hs', 'deform', 'pack'], sand), barriers: true },
+      { ...spec('sand velocity', velocity[2], [H, zero, 'hs', 'hw', 'velS', 'hs'], ['velS'], sand), barriers: true },
       spec('sand velocity', pipeline(exchangeCode), ['hs', 'hwMixed', 'velS', 'velM', 'pack'], ['velS', 'velM'], sand),
       spec('project deformation', pipeline(projectStressCode), ['hs', 'hw', 'hwMixed', 'deform', 'pack'], ['deform', stress], sand),
-      spec('evolve deformation', pipeline(internalForceCode), ['hs', stress, 'velS'], ['velS'], sand),
+      { ...spec('evolve deformation', pipeline(internalForceCode), ['hs', stress, 'velS'], ['velS'], sand), barriers: true },
       spec('evolve deformation', pipeline(deformCode), ['hs', 'deform', 'velS'], ['deform'], sand),
       ...sandSplit,
       spec('friction', pipeline(frictionCode), ['hs', 'hwMixed', 'velS', 'pack'], ['velS'], sand),
@@ -280,6 +308,20 @@ export class Simulator {
     if (Object.entries(second.end).some(([k, v]) => v !== start[k as PairName])) throw new Error('step does not alternate');
     this.sequences = [first.passes, second.passes];
     this.parities = [start, first.end];
+
+    this.plateBuffer = device.createBuffer({ size: plates * plateBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.plateLoads = device.createBuffer({ size: 4 * plates, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    const plateLoad = pipeline(plateLoadCode);
+    this.platePasses = this.parities.map((parity) => ({
+      name: 'shovel loads',
+      pipeline: plateLoad,
+      groups: [device.createBindGroup({
+        layout: plateLoad.getBindGroupLayout(0),
+        entries: [water, this.plateBuffer, H, ...(['hs', 'hw', 'hwMixed', 'velW'] as const).map((n) => this.fields.pairs[n][parity[n]]), this.plateLoads]
+          .map((buffer, binding) => ({ binding, resource: { buffer } })),
+      })],
+      workgroups: [plates, 1],
+    }));
 
     this.goal = device.createBuffer({ size: 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     const drain = pipeline(drainCode);
@@ -375,7 +417,12 @@ export class Simulator {
     queue.writeBuffer(this.loadBuffer, 0, new Uint32Array(4 * loadSlots));
     this.pending = [];
     this.airborne = [];
-    queue.writeBuffer(this.fields.H, 0, grid(scene.terrain));
+    const ground = grid(scene.terrain);
+    queue.writeBuffer(this.fields.H, 0, ground);
+    this.barriers.clear();
+    for (let i = 0; i < cells; i++) this.barrierData.set([noBarrier, noBarrier, ground[i], 0], 4 * i);
+    this.uploadBarriers(0, height - 1);
+    queue.writeBuffer(this.plateBuffer, 0, new Uint32Array((plates * plateBytes) / 4));
     queue.writeBuffer(this.current('hs'), 0, grid(scene.sand));
     queue.writeBuffer(this.current('hw'), 0, grid(scene.water));
     queue.writeBuffer(this.current('hwMixed'), 0, grid(scene.mixed));
@@ -388,6 +435,77 @@ export class Simulator {
     for (let i = 0; i < cells; i++) packAndClay[2 * i + 1] = clay[i];
     queue.writeBuffer(this.current('pack'), 0, packAndClay);
     this.wake();
+  }
+
+  /**
+   * Stands barrier `id` from `from` to `to` (metres), blocking sand and water from bedrock up to the
+   * elevation `top` (metres); one with the same id moves. Ids 0 to 3 are the shovels.
+   */
+  setBarrier(id: number, from: Vec2, to: Vec2, top: number): void {
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    const normal = length > 0 ? { x: -(to.y - from.y) / length, y: (to.x - from.x) / length } : { x: 0, y: 0 };
+    this.replaceBarrier(id, { faces: blockedFaces(from, to, this.width, this.height, params.cellSize), top, normal });
+  }
+
+  /** Takes barrier `id` away, if it stands. */
+  clearBarrier(id: number): void {
+    if (this.barriers.has(id)) this.replaceBarrier(id);
+  }
+
+  private replaceBarrier(id: number, barrier?: Barrier): void {
+    const changed = new Set([...(this.barriers.get(id)?.faces ?? []), ...(barrier?.faces ?? [])]);
+    this.barriers.delete(id);
+    if (barrier) this.barriers.set(id, barrier);
+    if (id < plates) {
+      const data = new ArrayBuffer(plateBytes);
+      if (barrier) {
+        const faces = barrier.faces.slice(0, plateFaces);
+        new Float32Array(data, 0, 4).set([barrier.normal.x, barrier.normal.y, barrier.top - gameplay.shovelHeight, barrier.top]);
+        new Uint32Array(data, 16, 1)[0] = faces.length;
+        new Uint32Array(data, 32).set(faces);
+      }
+      this.device.queue.writeBuffer(this.plateBuffer, id * plateBytes, data);
+    }
+    if (changed.size === 0) return;
+    // Where barriers cross, the higher one counts.
+    const slot = (face: number) => 4 * (face >> 1) + (face & 1);
+    for (const face of changed) this.barrierData[slot(face)] = noBarrier;
+    for (const b of this.barriers.values()) {
+      for (const face of b.faces) if (changed.has(face)) this.barrierData[slot(face)] = Math.max(this.barrierData[slot(face)], b.top);
+    }
+    const rows = [...changed].map((face) => Math.floor((face >> 1) / this.width));
+    this.uploadBarriers(Math.min(...rows), Math.max(...rows));
+    this.wake();
+  }
+
+  /** Copies rows `first` to `last` of the barriers to the GPU. */
+  private uploadBarriers(first: number, last: number): void {
+    const row = 4 * this.width;
+    this.device.queue.writeTexture(
+      { texture: this.barrierTexture, origin: [0, first] },
+      this.barrierData.subarray(first * row, (last + 1) * row),
+      { bytesPerRow: 4 * row }, [this.width, last - first + 1]);
+  }
+
+  /**
+   * The load on each shovel now, newtons, positive along its normal (to the left of from → to, seen
+   * with y down). One tiny GPU pass and an async 16-byte readback.
+   */
+  async shovelLoads(): Promise<number[]> {
+    this.device.queue.writeBuffer(this.waterUniforms, 0, packUniforms(substepSeconds(), this.width, this.height));
+    this.runAlone(this.platePasses[this.phase]);
+    return [...await this.readBuffer(this.plateLoads)];
+  }
+
+  /** Submits one pass by itself. */
+  private runAlone({ pipeline, groups, workgroups }: Pass): void {
+    const encoder = this.device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, groups[0]);
+    pass.dispatchWorkgroups(...workgroups);
+    pass.end();
+    this.device.queue.submit([encoder.finish()]);
   }
 
   /** Simulates every tile again, for instance after a parameter changed. */
@@ -513,14 +631,7 @@ export class Simulator {
   async targetSample(): Promise<TargetSample> {
     if (!this.targets) return { fieldWetShare: 0, wellLiters: 0, houseDepth: 0 };
     this.device.queue.writeBuffer(this.waterUniforms, 0, packUniforms(substepSeconds(), this.width, this.height));
-    const encoder = this.device.createCommandEncoder();
-    const { pipeline, groups } = this.measurePasses[this.phase];
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, groups[0]);
-    pass.dispatchWorkgroups(1);
-    pass.end();
-    this.device.queue.submit([encoder.finish()]);
+    this.runAlone(this.measurePasses[this.phase]);
     const data = await this.readBuffer(this.targetSampleBuffer);
     const [low, high] = new Uint32Array(data.buffer);
     return { fieldWetShare: data[2], wellLiters: (high * 2 ** 32 + low) / 1e6, houseDepth: data[3] };
@@ -670,7 +781,10 @@ export class Simulator {
       if (s.idleAware !== false) {
         groups.push(this.device.createBindGroup({
           layout: s.pipeline.getBindGroupLayout(1),
-          entries: [{ binding: 0, resource: { buffer: this.fields.active } }],
+          entries: [
+            { binding: 0, resource: { buffer: this.fields.active } },
+            ...(s.barriers ? [{ binding: 1, resource: this.barrierTexture.createView() }] : []),
+          ],
         }));
       }
       // 8x8 threads per workgroup, one per cell or per tile.

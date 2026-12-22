@@ -12,8 +12,12 @@ fn rate() -> f32 {
   return P.diffusion * P.dt / (P.dx * P.dx);
 }
 
-// How easily water seeps between cells a and b: 1 through sand, down to P.claySeepage through clay.
-fn seepage(a: u32, b: u32) -> f32 {
+// How easily water seeps between two neighbours: 1 through sand, down to P.claySeepage through clay,
+// not at all past a barrier. `p` is the west or north one, whose face lies between them.
+fn seepage(p: vec2i, q: vec2i) -> f32 {
+  if (barrierTop(p.x, p.y, select(1u, 0u, q.x > p.x)) > NO_BARRIER) { return 0.0; }
+  let a = index(p.x, p.y);
+  let b = index(q.x, q.y);
   return mix(1.0, P.claySeepage, clayShare(pack[a].y + pack[b].y, hs[a] + hs[b]));
 }
 
@@ -36,18 +40,18 @@ fn diffuseFace(x: i32, y: i32, axis: u32) -> f32 {
   let o = across(1u - axis);
   let sum = face(far.x, far.y, axis, c) + face(x - across(axis).x, y - across(axis).y, axis, c)
     + face(x + o.x, y + o.y, axis, c) + face(x - o.x, y - o.y, axis, c);
-  let next = c + rate() * seepage(index(x, y), index(far.x, far.y)) * (sum - 4.0 * c);
+  let next = c + rate() * seepage(vec2i(x, y), far) * (sum - 4.0 * c);
   if (next.x <= 0.0) { return vel[index(x, y)][axis]; }
   return next.y / next.x;
 }
 
-// The depth in the neighbour (x, y) of cell i, and how easily water seeps between them, in .x (their
+// The depth in the neighbour (x, y) of cell c, and how easily water seeps between them, in .x (their
 // product) and .y. A neighbour beyond a wall or in an idle tile is the cell itself, so nothing crosses.
-fn neighbour(i: u32, x: i32, y: i32) -> vec2f {
-  if (x < 0 || y < 0 || x > lastX() || y > lastY() || !tileActive(x, y)) { return vec2f(h[i], 1.0); }
-  let n = index(x, y);
-  let s = seepage(i, n);
-  return vec2f(s * h[n], s);
+fn neighbour(c: vec2i, x: i32, y: i32) -> vec2f {
+  if (x < 0 || y < 0 || x > lastX() || y > lastY() || !tileActive(x, y)) { return vec2f(h[index(c.x, c.y)], 1.0); }
+  let n = vec2i(x, y);
+  let s = seepage(min(c, n), max(c, n));
+  return vec2f(s * h[index(x, y)], s);
 }
 
 @compute @workgroup_size(8, 8)
@@ -62,7 +66,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let x = i32(id.x);
   let y = i32(id.y);
   let i = index(x, y);
-  let sum = neighbour(i, x + 1, y) + neighbour(i, x - 1, y) + neighbour(i, x, y + 1) + neighbour(i, x, y - 1);
+  let c = vec2i(x, y);
+  let sum = neighbour(c, x + 1, y) + neighbour(c, x - 1, y) + neighbour(c, x, y + 1) + neighbour(c, x, y - 1);
   hOut[i] = h[i] + rate() * (sum.x - sum.y * h[i]);
   velOut[i] = vec2f(diffuseFace(x, y, 0u), diffuseFace(x, y, 1u));
 }

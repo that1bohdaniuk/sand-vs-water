@@ -19,24 +19,32 @@ struct Carried {
 
 const NOTHING = Carried(0.0, vec4f(0.0), vec2f(0.0));
 
-fn crossing(a: u32, b: u32, speed: f32) -> Carried {
-  let source = select(b, a, speed > 0.0);
+// Across the face between cells a and b, blocked up to `top`: only the sand above it moves.
+fn crossing(a: vec2i, b: vec2i, speed: f32, top: f32) -> Carried {
+  let giver = select(b, a, speed > 0.0);
+  let source = index(giver.x, giver.y);
   var c: Carried;
-  c.height = speed * hs[source];
+  var moving = hs[source];
+  var share = 1.0;
+  if (top > NO_BARRIER) {
+    moving = passing(hs[source], groundAt(giver.x, giver.y), top);
+    share = select(0.0, moving / hs[source], moving > 0.0);
+  }
+  c.height = speed * moving;
   c.deformation = c.height * deform[source];
   // Clay is a height itself, so it moves at the sand's speed.
-  c.pack = vec2f(c.height * pack[source].x, speed * pack[source].y);
+  c.pack = vec2f(c.height * pack[source].x, speed * share * pack[source].y);
   return c;
 }
 
 fn east(x: i32, y: i32) -> Carried {
   if (x < 0 || x >= lastX() || !bothActive(vec2i(x, y), vec2i(x + 1, y))) { return NOTHING; }
-  return crossing(index(x, y), index(x + 1, y), vel[index(x, y)].x);
+  return crossing(vec2i(x, y), vec2i(x + 1, y), vel[index(x, y)].x, barrierTop(x, y, 0u));
 }
 
 fn south(x: i32, y: i32) -> Carried {
   if (y < 0 || y >= lastY() || !bothActive(vec2i(x, y), vec2i(x, y + 1))) { return NOTHING; }
-  return crossing(index(x, y), index(x, y + 1), vel[index(x, y)].y);
+  return crossing(vec2i(x, y), vec2i(x, y + 1), vel[index(x, y)].y, barrierTop(x, y, 1u));
 }
 
 @compute @workgroup_size(8, 8)

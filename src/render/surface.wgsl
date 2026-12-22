@@ -54,6 +54,11 @@ struct View {
   house: vec4f,
   well: vec4f,
   damage: vec4f,
+  // The shovels: the blade's middle (metres), the way it runs (radians), and 0 in the rack, 1 held,
+  // 2 planted, 3 fallen, -1 for none; and the elevation it is planted on, its load over what tips
+  // it (signed), half its width and how far it stands up, metres.
+  shovels: array<vec4f, 4>,
+  shovelLooks: array<vec4f, 4>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -331,6 +336,16 @@ struct Map {
     }
   }
   colour = withTargets(colour, at);
+  // Shovels: steel bars with a dark edge.
+  for (var k = 0u; k < 4u; k++) {
+    let s = view.shovels[k];
+    if (s.w < 0.0) { continue; }
+    let way = vec2f(cos(s.z), sin(s.z));
+    let off = at - s.xy;
+    let along = clamp(dot(off, way), -view.shovelLooks[k].z, view.shovelLooks[k].z);
+    let d = distance(off, along * way);
+    if (d < 0.11) { colour = select(vec3f(0.1), steel, d < 0.06); }
+  }
   // What the camera sees: a light frame.
   let line = 0.12;
   let inY = at.y > view.viewTop - line && at.y < view.viewBottom + line;
@@ -364,6 +379,75 @@ struct Map {
   // Diagonal stripes, so it reads as a place rather than as water.
   let stripe = fract((in.local.x + in.local.y) * 2.5) < 0.5;
   return vec4f(select(vec3f(0.16, 0.42, 0.72), vec3f(0.22, 0.52, 0.85), stripe), 1.0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shovels: a steel blade and a wooden handle, two boxes each. A planted one leans with its load.
+
+const steel = vec3f(0.78, 0.82, 0.86);
+
+struct Tool {
+  @builtin(position) position: vec4f,
+  @location(0) normal: vec3f,
+  @location(1) colour: vec3f,
+}
+
+// Corner v (0 to 35) of a box from -1 to 1, and the way its face looks.
+struct Corner { at: vec3f, normal: vec3f }
+
+fn boxCorner(v: u32) -> Corner {
+  let corners = array(vec2f(-1, -1), vec2f(1, -1), vec2f(-1, 1), vec2f(-1, 1), vec2f(1, -1), vec2f(1, 1));
+  let c = corners[v % 6u];
+  let face = v / 6u;
+  let s = select(-1.0, 1.0, face % 2u == 0u);
+  switch face / 2u {
+    case 0u: { return Corner(vec3f(s, c), vec3f(s, 0.0, 0.0)); }
+    case 1u: { return Corner(vec3f(c.x, s, c.y), vec3f(0.0, s, 0.0)); }
+    default: { return Corner(vec3f(c, s), vec3f(0.0, 0.0, s)); }
+  }
+}
+
+@vertex fn shovelVertex(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> Tool {
+  var out: Tool;
+  let shovel = view.shovels[k];
+  if (shovel.w < 0.0) {
+    // Beyond the far plane: clipped.
+    out.position = vec4f(0.0, 0.0, 2.0, 1.0);
+    return out;
+  }
+  let looks = view.shovelLooks[k];
+  let tall = looks.w;
+  let c = boxCorner(v % 36u);
+  let handle = v >= 36u;
+  // Along the blade, up, and across it. The blade goes a little into the sand.
+  let middle = select(vec3f(0.0, 0.5 * tall - 0.05, 0.0), vec3f(0.0, tall + 0.22, 0.0), handle);
+  let half = select(vec3f(looks.z, 0.5 * tall + 0.05, 0.015), vec3f(0.025, 0.25, 0.025), handle);
+  let p = middle + c.at * half;
+  // Leaning turns it about its foot, slowly at first; fallen, it lies on its side.
+  var lean = 0.45 * looks.y * abs(looks.y);
+  var foot = looks.x;
+  if (shovel.w != 2.0) { foot = surfaceAt(shovel.xy); }
+  if (shovel.w == 1.0) { foot += 0.12; }
+  if (shovel.w == 3.0) {
+    lean = 1.5 * select(1.0, -1.0, looks.y < 0.0);
+    foot += 0.03;
+  }
+  let turn = vec2f(cos(lean), sin(lean));
+  let way = vec3f(cos(shovel.z), 0.0, sin(shovel.z));
+  let over = vec3f(-way.z, 0.0, way.x);
+  let up = vec3f(0.0, 1.0, 0.0);
+  let y = turn.x * up + turn.y * over;
+  let z = turn.x * over - turn.y * up;
+  out.position = clip(vec3f(shovel.x, foot, shovel.y) + p.x * way + p.y * y + p.z * z);
+  out.normal = c.normal.x * way + c.normal.y * y + c.normal.z * z;
+  // Near its limit the blade glows red.
+  let danger = select(0.0, smoothstep(0.6, 1.0, abs(looks.y)), shovel.w == 2.0);
+  out.colour = select(mix(steel, vec3f(1.0, 0.25, 0.15), danger), vec3f(0.55, 0.35, 0.18), handle);
+  return out;
+}
+
+@fragment fn shovelFragment(in: Tool) -> @location(0) vec4f {
+  return vec4f(in.colour * (0.45 + 0.6 * light(in.normal)), 1.0);
 }
 
 // ---------------------------------------------------------------------------------------------

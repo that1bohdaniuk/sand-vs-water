@@ -85,11 +85,44 @@ export function createSound(hands: number) {
     source.start(now, Math.random() * 1.2, 0.7);
   };
 
+  /** A short low note through the noise's own path: `from` gliding to `to` hertz over `time` seconds. */
+  const note = (type: OscillatorType, from: number, to: number, time: number, loud: number) => {
+    if (!context || !master) return;
+    const now = context.currentTime;
+    const source = context.createOscillator();
+    source.type = type;
+    source.frequency.setValueAtTime(from, now);
+    source.frequency.exponentialRampToValueAtTime(to, now + time);
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(loud, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + time);
+    source.connect(gain).connect(master);
+    source.start(now);
+    source.stop(now + time);
+  };
+
+  let nextCreak = 0;
+  /** A shovel straining (0 to 1, of what tips it): creaks from 0.6 on, faster and higher the closer it gets. Call it every frame. */
+  const creak = (strain: number) => {
+    if (!context || strain < 0.6 || context.currentTime < nextCreak) return;
+    const near = (strain - 0.6) / 0.4;
+    nextCreak = context.currentTime + (0.7 - 0.5 * near) * (0.7 + 0.6 * Math.random());
+    const pitch = (110 + 90 * near) * (0.9 + 0.2 * Math.random());
+    note('sawtooth', pitch, 1.5 * pitch, 0.12 + 0.08 * Math.random(), 0.06 + 0.12 * near);
+  };
+
+  /** A shovel falling over: a dull ring and a thump. */
+  const fall = () => {
+    note('triangle', 420, 180, 0.5, 0.35);
+    splash(0.5, false);
+  };
+
   /** M mutes and unmutes. */
   const toggleMute = () => {
     muted = !muted;
     return muted;
   };
 
-  return { start, play, splash, toggleMute };
+  return { start, play, splash, creak, fall, toggleMute };
 }

@@ -9,6 +9,7 @@ import { phaseLine, rules, targetLine } from './game/hud';
 import { PanCamera } from './game/pan';
 import { advance, type Player } from './game/play';
 import { Round, type Side } from './game/round';
+import { Shovels, shovelCount } from './game/shovel';
 import { createSound } from './game/sound';
 import type { TargetSample } from './game/targets';
 import { stepsFor } from './loop';
@@ -59,6 +60,8 @@ async function main() {
   let players: Player[] = [];
   /** The hand the mouse and keys control (Tab moves to the next). */
   let controlled = 0;
+  /** The shovels on the sandbox; none in the debug scenes. */
+  let shovels: Shovels | undefined;
   /** Sand hands start over the middle of the strip, water hands at the tap. */
   const dealHands = (sides: Record<Side, Team>) => {
     players = (['A', 'A', 'B', 'B'] as Side[]).map((side, k) => {
@@ -68,6 +71,9 @@ async function main() {
       const gesture = new Gesture((at) => simulator.surfaceHeightAt(at));
       return { hand: new Hand(team, start), target: { ...start }, held: false, gesture };
     });
+    // Fresh ones for a fresh sandbox. The old ones let go first, in case one was just being planted.
+    shovels?.reset();
+    shovels = scene.targets && new Shovels(simulator, scene.targets);
     lookAt(players[controlled].hand);
   };
   /** The camera jumps to a hand (when taking it over, or at the start of a round). */
@@ -140,6 +146,7 @@ async function main() {
   const goal = trackGoal(simulator);
   const onTargets = trackTargets(simulator);
   const hands = trackHands(simulator);
+  const onShovels = trackShovels(simulator);
   const allowed = (team: Team) => (round ? round.toolsActive(team) : true);
 
   /** The last throw stays in the readout a moment, since it lasts a single step. */
@@ -178,6 +185,7 @@ async function main() {
       p.holding = p === player && carried.sand + carried.water > 0;
     });
     const sample = onTargets(frames);
+    const pushes = onShovels(shovels);
     // The round's clock runs once a difficulty is chosen.
     const playing = round && startScreen.hidden;
     for (let i = 0; i < steps; i++) {
@@ -187,7 +195,8 @@ async function main() {
       const pourCells = Math.round(params.pourRadius / params.cellSize);
       if (pointer.held && y >= 0 && panel.brush === 'sand') simulator.addSand(x, y, pourCells, params.pourPerStep);
       if (pointer.held && y >= 0 && panel.brush === 'water') simulator.addWater(x, y, pourCells, params.pourPerStep);
-      advance(simulator, players, 1, () => (wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes }), allowed);
+      advance(simulator, players, 1, () => (wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes }), allowed, shovels);
+      if (shovels?.update(pushes, params.stepMs / 1000).length) sound.fall();
       if (player.action?.kind === 'throw') gestureShown.lastThrow = { at: now, action: player.action };
       players.forEach((p, k) => { if (p.action?.kind === 'throw') thrown[k] = ballOf(loads[k] ?? empty, p.hand.team); });
       if (playing) round!.update(params.stepMs / 1000, sample);
@@ -218,12 +227,13 @@ async function main() {
     flyingLast = flying;
     const shape = ghost.update(player.action, carried, hand.tip);
     players.forEach((p, k) => sound.play(k, soundLevels(allowed(p.hand.team) ? p.action : undefined, balls[k], p.hand.team)));
+    if (shovels) sound.creak(Math.max(...shovels.list.map((s) => (s.state === 'planted' ? Math.abs(shovels!.strain(s.id)) : 0))));
     render(players.map((p) => p.hand), controlled, timer.writes('render'), {
-      balls, ghost: allowed(hand.team) ? shape : null, flights: [...flying.values()], time: now / 1000, targets: scene.targets, damage: round?.targets.states.map((t) => t.damage),
+      balls, ghost: allowed(hand.team) ? shape : null, flights: [...flying.values()], time: now / 1000, targets: scene.targets, damage: round?.targets.states.map((t) => t.damage), shovels,
     });
 
     timer.collect();
-    showHud(hud, round, players, controlled, balls[controlled], carried, difficulty);
+    showHud(hud, round, players, controlled, shovels?.heldBy(controlled) ? 'holding a shovel: drag with right to plant it' : describeBall(balls[controlled], carried, hand.team), difficulty);
     // Short lines, so the readout stays clear of the minimap.
     const status = [
       gpu,
@@ -262,11 +272,11 @@ function createStartScreen(start: (difficulty: Difficulty) => void): HTMLElement
   return screen;
 }
 
-/** The round at the top of the view: phase and wave, the targets, score, and the hand you play and its ball. */
-function showHud(hud: HTMLElement, round: Round | null, players: Player[], controlled: number, ball: Ball, carried: Load, difficulty: Difficulty) {
+/** The round at the top of the view: phase and wave, the targets, score, and the hand you play and what it holds. */
+function showHud(hud: HTMLElement, round: Round | null, players: Player[], controlled: number, holds: string, difficulty: Difficulty) {
   const { hand } = players[controlled];
   const number = players.filter((p, k) => p.hand.team === hand.team && k <= controlled).length;
-  const you = `You: ${hand.team} hand ${number} of ${handsPerSide} · ${describeBall(ball, carried, hand.team)}`;
+  const you = `You: ${hand.team} hand ${number} of ${handsPerSide} · ${holds}`;
   const lines: string[] = [];
   if (!round) {
     lines.push('Free play: every hand works, no clock', you);
@@ -340,6 +350,21 @@ function trackHands(simulator: Simulator) {
     if (!reading) {
       reading = true;
       simulator.loads.then((l) => (loads = l)).finally(() => (reading = false));
+    }
+    return loads;
+  };
+}
+
+/** The loads on the planted shovels (newtons, signed), read back as often as the last answer is in. */
+function trackShovels(simulator: Simulator) {
+  const none = new Array<number>(shovelCount).fill(0);
+  let loads = none;
+  let reading = false;
+  return (shovels?: Shovels) => {
+    if (!shovels?.list.some((s) => s.state === 'planted')) return (loads = none);
+    if (!reading) {
+      reading = true;
+      simulator.shovelLoads().then((l) => (loads = l)).finally(() => (reading = false));
     }
     return loads;
   };

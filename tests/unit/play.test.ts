@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Action } from '../../src/game/gesture';
 import { Hand } from '../../src/game/hand';
 import { advance, type Player } from '../../src/game/play';
+import { Shovels } from '../../src/game/shovel';
 import type { Simulator } from '../../src/sim/simulator';
 
 /** A stand-in simulator that records each step's action. */
@@ -59,5 +60,39 @@ describe('gestures at play', () => {
     advance(sim, [player], 1);
     expect(used.pop()?.action.kind).toBe('throw');
     expect(player.action?.dir.x).toBeCloseTo(1, 6);
+  });
+});
+
+describe('shovels at play', () => {
+  it('a hand with a shovel moves no sand until it is planted', () => {
+    const { sim, used } = recorder();
+    const shovels = new Shovels({ surfaceHeightAt: () => 0, setBarrier: () => {}, clearBarrier: () => {} });
+    const rack = { ...shovels.list[0].pos };
+    const player: Player = { hand: new Hand('sand', rack), target: rack, held: true };
+    const go = (steps = 1) => advance(sim, [player], steps, undefined, undefined, shovels);
+    go(30);
+    expect(shovels.list[0].state).toBe('held');
+    player.held = false;
+    go();
+    player.right = true;
+    go(30);
+    player.right = false;
+    go();
+    expect(shovels.list[0].state).toBe('planted');
+    expect(used.every((u) => u.action.kind === 'idle')).toBe(true);
+    // Away from the shovels the hand digs again.
+    player.target = { x: rack.x + 1.2, y: rack.y };
+    go(120);
+    player.held = true;
+    go();
+    expect(player.action?.kind).toBe('grab');
+  });
+
+  it('outside its phase the sand team takes none', () => {
+    const { sim } = recorder();
+    const shovels = new Shovels({ surfaceHeightAt: () => 0, setBarrier: () => {}, clearBarrier: () => {} });
+    const rack = { ...shovels.list[0].pos };
+    advance(sim, [{ hand: new Hand('sand', rack), target: rack, held: true }], 5, undefined, () => false, shovels);
+    expect(shovels.list[0].state).toBe('rack');
   });
 });

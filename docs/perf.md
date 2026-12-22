@@ -297,3 +297,36 @@ High, 208 x 1200 cells, 6 water substeps:
 | Sandbox normal, stream reaching the far end, idle tiles skipped | 3796 | 3.07 | 3.08 | 2.75 | 2.75 |
 | Sandbox normal, stream and four hands working, all tiles | 3900 | 3.06 | 3.50 | 2.88 | 2.89 |
 | Sandbox normal, stream and four hands working, idle tiles skipped | 3794 | 3.16 | 3.38 | 2.75 | 2.97 |
+
+## Shovels, 2026-12-23
+
+Same PC as above (RTX 4070 Ti). Every pass that moves sand or water now looks up what stands on each cell face,
+and a new scene has four shovels in the stream with their loads read back every step. **Result: about 0.3 ms
+more per step at high quality; the slowest scene takes 1.4 ms at standard and 3.9 ms at high, inside the
+8 ms budget.** The sandbox scenes and the slowest dam:
+
+Standard, 104 x 600 cells:
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Dam low, washing out, all tiles | 975 | 1.18 | 0.49 |
+| Dam low, washing out, idle tiles skipped | 546 | 0.94 | 0.36 |
+| Sandbox normal, stream reaching the far end, all tiles | 975 | 0.92 | 0.53 |
+| Sandbox normal, stream reaching the far end, idle tiles skipped | 962 | 0.96 | 0.61 |
+| Sandbox normal, stream and four hands working, all tiles | 975 | 1.02 | 0.62 |
+| Sandbox normal, stream and four hands working, idle tiles skipped | 962 | 1.09 | 0.74 |
+| Sandbox normal, stream, four hands and four shovels, all tiles | 975 | 1.24 | 0.66 |
+| Sandbox normal, stream, four hands and four shovels, idle tiles skipped | 962 | 1.37 | 0.71 |
+
+High, 208 x 1200 cells:
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Dam low, washing out, all tiles | 3900 | 3.88 | 3.30 |
+| Dam low, washing out, idle tiles skipped | 2158 | 2.82 | 2.25 |
+| Sandbox normal, stream reaching the far end, all tiles | 3900 | 3.66 | 3.25 |
+| Sandbox normal, stream reaching the far end, idle tiles skipped | 3796 | 3.46 | 3.02 |
+| Sandbox normal, stream and four hands working, all tiles | 3900 | 3.84 | 3.48 |
+| Sandbox normal, stream and four hands working, idle tiles skipped | 3794 | 3.57 | 2.94 |
+| Sandbox normal, stream, four hands and four shovels, all tiles | 3900 | 3.76 | 3.49 |
+| Sandbox normal, stream, four hands and four shovels, idle tiles skipped | 3791 | 3.57 | 2.84 |

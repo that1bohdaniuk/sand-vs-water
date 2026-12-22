@@ -33,5 +33,6 @@ export function rules(): string[] {
     `Sand team: ${g.buildTime} s to build, then save the field, the well and the house for ${g.floodTime} s.`,
     `Water team: three waves come from the top. Steer them, and ruin ${g.ruinedToWin} of the 3 targets to win.`,
     'The two red patches are clay: slow to dig, but it holds water back far better than sand and never washes soft.',
+    'Four shovels stand in the rack on the left, below the field. Left picks one up, dragging with right plants it. It stops sand and water, until the load tips it.',
   ];
 }
