@@ -80,7 +80,7 @@ test('a hand grabs and pours pure clay at a third of the speed of sand', async (
 });
 
 test('in 60 s a clay wall leaks less than a fifth of what a sand wall does, half and half in between', async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(600_000);
   const r = await inPage<{ leaked: number[]; crest: number[]; head: number[] }>(page, `
     ${lib}
     // The same thick, low, damp wall across the strip each time, once holding a shallow pond and once

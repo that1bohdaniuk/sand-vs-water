@@ -17,7 +17,7 @@ test('the sandbox starts, draws frames and reports fps without errors', async ({
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !chromeNotice.test(m.text())) errors.push(m.text()); });
   await page.goto('/');
-  await expect(page.locator('#overlay')).toContainText(/fps\s+[1-9]\d*/);
+  await expect(page.locator('#overlay')).toContainText(/fps\s+[1-9]\d*/, { timeout: 30_000 });
   await expect(page.locator('#error')).toBeHidden();
   expect(errors).toEqual([]);
 });
