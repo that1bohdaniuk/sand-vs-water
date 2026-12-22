@@ -46,7 +46,8 @@ for (const grid of conservationGrids) test.describe(`closed walls, ${gridName(gr
       for (let k = 0; k < 600; k++) {
         sim.addWater(nx / 4, 40 * scale, 4 * scale, params.pourPerStep);
         sim.step();
-        if (k === 300) active = await sim.activeTiles();
+        // Early on, before the water has reached across the smallest grid.
+        if (k === 120) active = await sim.activeTiles();
       }
       return { before: before + 600 * params.pourPerStep, after: (await sim.stats()).water, active };
     `);

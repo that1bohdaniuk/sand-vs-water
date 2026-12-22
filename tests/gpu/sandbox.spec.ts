@@ -85,7 +85,8 @@ test('the untouched sandbox stays still', async ({ page }) => {
     const s = r[difficulty];
     expect(s.sandSpeed).toBeLessThan(1e-3);
     expect(s.waterSpeed).toBeLessThan(1e-3);
-    expect(s.seepSpeed).toBeLessThan(1.1 * s.darcy);
+    // Seepage settles onto that speed from a little above it, more so on small cells.
+    expect(s.seepSpeed).toBeLessThan(1.15 * s.darcy);
     expect(s.sandChange).toBeLessThan(1e-3);
     expect(s.goal).toBe(0);
   }

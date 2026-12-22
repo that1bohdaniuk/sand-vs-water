@@ -62,10 +62,10 @@ test('sand poured into the four corners stays in the strip', async ({ page }) =>
 });
 });
 
-test('a 256 x 256 run gives exactly the stats it gave before the grid became rectangular', async ({ page }) => {
+test('a 256 x 256 run gives the stats it gave before the grid became rectangular', async ({ page }) => {
   test.setTimeout(240_000);
   await setup(page, square);
-  const r = await inPage<object>(page, `
+  const r = await inPage<Record<string, { water: number; sand: number; maxSpeed: number; hasNaN: boolean }>>(page, `
     const { dam } = await import('/src/scenes/dam.ts');
     // The slope scene as it was on the square grid, so this run doesn't depend on the scene's layout.
     const bump = (x, y, cx, cy) => 0.35 * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / 18 ** 2);
@@ -79,9 +79,14 @@ test('a 256 x 256 run gives exactly the stats it gave before the grid became rec
     }
     return { dam: await a.stats(), busy: await b.stats() };
   `);
-  // Recorded at commit 188f7a5, the last square-grid version, on this machine's GPU.
-  expect(r).toEqual({
+  // Recorded at commit 188f7a5, the last square-grid version, on an Apple M3. Other GPUs round the last
+  // bits differently, so the sums may differ by a millionth.
+  const recorded = {
     dam: { water: 15.439383328802286, sand: 4.48213197599789, maxSpeed: 2.2500007152557373, hasNaN: false },
     busy: { water: 8.760000471110564, sand: 16.984000650686216, maxSpeed: 2.25, hasNaN: false },
-  });
+  };
+  for (const [scene, want] of Object.entries(recorded)) {
+    expect(r[scene].hasNaN).toBe(want.hasNaN);
+    for (const key of ['water', 'sand', 'maxSpeed'] as const) expect.soft(Math.abs(r[scene][key] / want[key] - 1), `${scene} ${key}`).toBeLessThan(1e-6);
+  }
 });

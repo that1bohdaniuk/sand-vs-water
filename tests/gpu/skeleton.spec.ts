@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 
+/** Chrome says this on every Windows PC; it is about Chrome, not the game. */
+const chromeNotice = /powerPreference option is currently ignored/;
+
 test('initGPU succeeds on real WebGPU', async ({ page }) => {
   await page.goto('/');
   const ok = await page.evaluate(async () => {
@@ -12,7 +15,7 @@ test('initGPU succeeds on real WebGPU', async ({ page }) => {
 test('the sandbox starts, draws frames and reports fps without errors', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text()); });
+  page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !chromeNotice.test(m.text())) errors.push(m.text()); });
   await page.goto('/');
   await expect(page.locator('#overlay')).toContainText(/fps\s+[1-9]\d*/);
   await expect(page.locator('#error')).toBeHidden();
