@@ -213,8 +213,8 @@ export const gameplay = {
   houseY: 28,
   houseDepth: 0.05,
   targetHold: 3,
-  /** Seconds the result shows before the teams swap and the next round starts. */
-  resultTime: 6,
+  /** Seconds the result shows before the teams swap and the next round starts: time to read it and copy the summary. */
+  resultTime: 20,
   /** Sand a hand holds, litres, and how fast it grabs, pours and carves sand at full strength, L/s. */
   sandCarry: 30,
   sandRate: 30,

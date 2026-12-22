@@ -32,6 +32,12 @@
       #start .quality { display: flex; gap: 14px; margin-top: 12px; }
       #start .quality label { white-space: nowrap; }
       #start button { flex: 1; padding: 8px; font: inherit; font-size: 16px; cursor: pointer; }
+      /* After each round: what happened in it. */
+      #result { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(400px, 90vw); padding: 16px 22px; border-radius: 10px; border-top: 3px solid #8fe388; background: #000e; line-height: 1.6; }
+      #result[hidden] { display: none; }
+      #result h2 { margin: 0 0 8px; font-size: 20px; }
+      #result button { margin-top: 12px; padding: 8px 14px; font: inherit; cursor: pointer; }
+      #result pre { margin: 10px 0 0; white-space: pre-wrap; word-break: break-all; user-select: all; }
       #error { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: #1c1a17; font-size: 18px; }
       #error[hidden] { display: none; }
     </style>
@@ -51,6 +57,7 @@
       <div class="difficulties"></div>
       <div class="quality">Quality (reloads):</div>
     </div>
+    <div id="result" role="dialog" aria-label="Round result" hidden></div>
     <div id="panel"></div>
     <div id="error" role="alert" hidden></div>
     <script type="module" src="/src/main.ts"></script>

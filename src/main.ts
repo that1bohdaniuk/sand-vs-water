@@ -12,6 +12,7 @@ import { Round, type Side } from './game/round';
 import { Shovels, shovelCount } from './game/shovel';
 import { atGate } from './game/sluice';
 import { createSound } from './game/sound';
+import { ClayUse, summarize, summaryLines, summaryText, type RoundSummary } from './game/summary';
 import type { TargetSample } from './game/targets';
 import { stepsFor } from './loop';
 import { follow, pointOnPlane } from './render/camera';
@@ -63,6 +64,8 @@ async function main() {
   let controlled = 0;
   /** The shovels on the sandbox; none in the debug scenes. */
   let shovels: Shovels | undefined;
+  /** The clay dug this round, for the summary. */
+  const clayUse = new ClayUse();
   /** Sand hands start over the middle of the strip, water hands at the tap. */
   const dealHands = (sides: Record<Side, Team>) => {
     players = (['A', 'A', 'B', 'B'] as Side[]).map((side, k) => {
@@ -75,6 +78,7 @@ async function main() {
     // Fresh ones for a fresh sandbox. The old ones let go first, in case one was just being planted.
     shovels?.reset();
     shovels = scene.targets && new Shovels(simulator, scene.targets, scene.sluice?.y);
+    clayUse.reset();
     lookAt(players[controlled].hand);
   };
   /** The camera jumps to a hand (when taking it over, or at the start of a round). */
@@ -101,6 +105,9 @@ async function main() {
     startScreen.hidden = true;
   };
   const startScreen = createStartScreen(startRound);
+  const showResult = createResultScreen();
+  /** Every round finished since the page loaded, for the summary. */
+  const summaries: RoundSummary[] = [];
 
   listenForKeys({
     next: (step) => {
@@ -179,6 +186,7 @@ async function main() {
     if (aim) player.target = aim;
     // The buttons drive the hand's gesture, unless the panel's debug brush is on.
     const loads = hands();
+    clayUse.update(loads);
     const carried = loads[controlled] ?? empty;
     players.forEach((p) => {
       const mine = p === player && panel.brush === 'tools';
@@ -209,7 +217,13 @@ async function main() {
         sound.gate();
         gateOpened = now;
       }
-      if (playing) round!.update(params.stepMs / 1000, sample);
+      if (playing) {
+        const before = round!.phase;
+        round!.update(params.stepMs / 1000, sample);
+        if (round!.phase === 'result' && before !== 'result') {
+          summaries.push(summarize(round!, { difficulty, quality, clayLitres: clayUse.litres, shovelsTipped: shovels?.tipped ?? 0 }));
+        }
+      }
       // The source pours in waves through the flood, and the sluice's spring runs.
       if (round) {
         simulator.setInletRate(round.sourceRate() / 1000);
@@ -251,6 +265,7 @@ async function main() {
     });
 
     timer.collect();
+    showResult(round?.phase === 'result' && startScreen.hidden ? summaries : null);
     showHud(hud, round, full, players, controlled, shovels?.heldBy(controlled) ? 'holding a shovel: drag with right to plant it' : describeBall(balls[controlled], carried, hand.team), difficulty);
     // Short lines, so the readout stays clear of the minimap.
     const status = [
@@ -288,6 +303,32 @@ function createStartScreen(start: (difficulty: Difficulty) => void): HTMLElement
     screen.querySelector('.quality')!.append(label);
   }
   return screen;
+}
+
+/**
+ * The result screen: how the last round went and a button that copies every round so far, a line of
+ * JSON each. Call it every frame with the rounds, or null to hide it.
+ */
+function createResultScreen() {
+  const screen = document.getElementById('result')!;
+  let shown = 0;
+  return (summaries: RoundSummary[] | null) => {
+    screen.hidden = !summaries;
+    if (!summaries || summaries.length === shown) return;
+    shown = summaries.length;
+    const last = summaries[shown - 1];
+    const title = Object.assign(document.createElement('h2'), { textContent: `The ${last.winner} team wins round ${last.round}` });
+    const rows = summaryText(last).map((line) => Object.assign(document.createElement('div'), { textContent: line }));
+    const button = Object.assign(document.createElement('button'), { textContent: 'Copy summary' });
+    const lines = summaryLines(summaries);
+    button.addEventListener('click', () => {
+      navigator.clipboard.writeText(lines).then(() => (button.textContent = 'Copied'), () => {
+        // Not allowed to copy: show the text, so it can be copied by hand.
+        button.replaceWith(Object.assign(document.createElement('pre'), { textContent: lines }));
+      });
+    });
+    screen.replaceChildren(title, ...rows, button);
+  };
 }
 
 /** The round at the top of the view: phase and wave, the targets, the sluice (how full its chamber is, 0 to 1), score, and the hand you play and what it holds. */

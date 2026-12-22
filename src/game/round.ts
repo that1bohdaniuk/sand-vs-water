@@ -1,7 +1,7 @@
 import { gameplay } from '../sim/params';
 import type { Team } from './hand';
 import { Sluice } from './sluice';
-import { sourceRate, Targets, type TargetSample } from './targets';
+import { sourceRate, Targets, type TargetSample, type TargetState } from './targets';
 
 export type Phase = 'build' | 'flood' | 'result';
 
@@ -26,6 +26,8 @@ export class Round {
   readonly sluice = new Sluice();
   /** Seconds into the flood when the sluice was opened, or null. */
   sluiceOpenedAt: number | null = null;
+  /** Seconds into the flood when each target was ruined, or null. */
+  ruinedAt: Record<TargetState['kind'], number | null> = { field: null, well: null, house: null };
 
   constructor(private readonly onNewRound?: (round: Round) => void) {}
 
@@ -66,7 +68,7 @@ export class Round {
   /** Advances the clock by `dt` seconds, with this measured on the targets. */
   update(dt: number, sample: TargetSample): void {
     if (this.phase === 'flood') {
-      this.targets.update(sample, dt);
+      for (const t of this.targets.update(sample, dt)) if (t.ruined) this.ruinedAt[t.kind] ??= this.floodTime;
       if (this.targets.ruined >= gameplay.ruinedToWin) {
         this.finish('water');
         return;
@@ -100,6 +102,7 @@ export class Round {
     this.targets = new Targets();
     this.sluice.reset();
     this.sluiceOpenedAt = null;
+    this.ruinedAt = { field: null, well: null, house: null };
     this.timeLeft = gameplay.buildTime;
     this.onNewRound?.(this);
   }

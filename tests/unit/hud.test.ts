@@ -34,6 +34,6 @@ describe('the HUD', () => {
     const round = new Round();
     play(round, 121);
     play(round, 3.1, { fieldWetShare: 0.7, wellLiters: 30, houseDepth: 0 });
-    expect(phaseLine(round)).toMatch(/^WATER TEAM WINS · next round in 0:0\d, teams swap$/);
+    expect(phaseLine(round)).toMatch(/^WATER TEAM WINS · next round in 0:(20|19), teams swap$/);
   });
 });
