@@ -65,7 +65,7 @@ One player's browser hosts the match and runs the only real simulation. Friends 
 **Simulation**
 
 - The baseline is the full model from the paper. Any simplification is made later, against measurements from this version.
-- Height fields on a 104 × 600 grid of 5 cm cells (5.2 × 30 m) in WGSL compute shaders: ground, sand, free water, water inside sand.
+- Height fields on a 5.2 × 30 m strip, at two qualities: standard, 104 × 600 cells of 5 cm, and high, 208 × 1200 cells of 2.5 cm with twice the water substeps. In WGSL compute shaders: ground, sand, free water, water inside sand.
 - The paper's terrain is static. Here the diggable layer is sand, deep enough to cut channels into.
 - Water uses the two-layer shallow water equations (§3.2).
 - Sand uses the shallow sand equations with external friction, Drucker-Prager elastoplastic internal force and saturation-dependent cohesion (§3.3).

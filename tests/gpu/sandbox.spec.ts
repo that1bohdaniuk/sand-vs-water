@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { inPage, setup } from './helpers';
-
-test.beforeEach(({ page }) => setup(page));
+import { gridName, inPage, setup, strips } from './helpers';
 
 const difficulties = { easy: 0.1, normal: 0.3, hard: 0.6 };
+
+// The whole file runs at both qualities.
+for (const grid of strips) test.describe(gridName(grid), () => {
+test.beforeEach(({ page }) => setup(page, grid));
 
 test('the ground drops 0.10, 0.30 and 0.60 m from the top row to the far row', async ({ page }) => {
   const drops = await inPage<Record<string, number[]>>(page, `
@@ -35,7 +37,7 @@ test('the sand bed starts 0.25 m deep at saturation 0.25, the stickiest', async 
     });
     return { phi: [lo, hi], depth: [fieldMin(hs), fieldMax(hs)], sandCells };
   `);
-  expect(r.sandCells).toBe(208 * 600);
+  expect(r.sandCells).toBe(grid.width * grid.height);
   expect(r.depth[0]).toBeCloseTo(0.25, 6);
   expect(r.depth[1]).toBeCloseTo(0.25, 6);
   expect(Math.abs(r.phi[0] - 0.25)).toBeLessThanOrEqual(0.01);
@@ -106,7 +108,7 @@ test('water released at the top of normal reaches the far edge and is counted th
   const r = await inPage<{ steps: number; goal: number; removed: number; poured: number; sand: number[]; hasNaN: boolean }>(page, `
     const { sandbox } = await import('/src/scenes/sandbox.ts');
     const rate = 1;
-    const sim = makeSim({ ...sandbox('normal', { basin: false }), inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 3, rate } });
+    const sim = makeSim({ ...sandbox('normal', { basin: false }), inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 4 * scale - 1, rate } });
     const start = await sim.stats();
     let steps = 0, goal = 0;
     while (steps < 9000 && goal < 50) {
@@ -131,7 +133,7 @@ test('water released at the top of normal reaches the far edge and is counted th
 
 test('a scene without an open edge keeps water at its far wall and counts nothing', async ({ page }) => {
   const r = await inPage<{ before: number; after: number; goal: number }>(page, `
-    const sim = makeSim({ water: (x, y) => (y >= ny - 20 ? 0.1 : 0) });
+    const sim = makeSim({ water: (x, y) => (y >= ny - 20 * scale ? 0.1 : 0) });
     const before = (await sim.stats()).water;
     await run(sim, 120);
     return { before, after: (await sim.stats()).water, goal: await sim.goalLiters };
@@ -142,7 +144,7 @@ test('a scene without an open edge keeps water at its far wall and counts nothin
 
 test('the goal counter equals the water that left the grid', async ({ page }) => {
   const r = await inPage<{ goal: number; removed: number }>(page, `
-    const sim = makeSim({ water: (x, y) => (y >= ny - 10 ? 0.3 : 0), drain: true });
+    const sim = makeSim({ water: (x, y) => (y >= ny - 10 * scale ? 0.3 : 0), drain: true });
     const before = (await sim.stats()).water;
     await run(sim, 300);
     return { goal: await sim.goalLiters, removed: 1000 * (before - (await sim.stats()).water) };
@@ -154,7 +156,7 @@ test('the goal counter equals the water that left the grid', async ({ page }) =>
 test('loading a scene starts the goal counter at zero', async ({ page }) => {
   const r = await inPage<number[]>(page, `
     const { sandbox } = await import('/src/scenes/sandbox.ts');
-    const scene = { ...sandbox('normal', { basin: false }), water: (x, y) => (y >= ny - 10 ? 0.3 : 0) };
+    const scene = { ...sandbox('normal', { basin: false }), water: (x, y) => (y >= ny - 10 * scale ? 0.3 : 0) };
     const sim = makeSim(scene);
     await run(sim, 30);
     const counted = await sim.goalLiters;
@@ -196,7 +198,7 @@ test('a stream a water team can pour runs down normal and scores', async ({ page
     const sim = makeSim(sandbox('normal', { basin: false }));
     // 5 L/s, about what two water players bring from the tap, for the 180 s flood phase.
     for (let s = 0; s < 180 * 60; s++) {
-      sim.addWater(nx / 2, 6, 4, 0.005 / 60);
+      sim.addWater(nx / 2, 6 * scale, 4 * scale, 0.005 / 60);
       sim.step();
       if (s % 300 === 299) await new Promise((r) => setTimeout(r, 0));
     }
@@ -214,14 +216,14 @@ test('a sand wall holds back surface water that has not soaked it', async ({ pag
     const { gameplay } = await import('/src/sim/params.ts');
     const base = sandbox('normal', { basin: false });
     // A 0.2 m ridge across the strip, and 20 L/s arriving above it for 60 s: far from overtopping.
-    const ridge = (y) => Math.max(0, 0.2 - 0.5 * Math.max(0, Math.abs(y + 0.5 - 150) - 3) * params.cellSize);
+    const ridge = (y) => Math.max(0, 0.2 - 0.5 * Math.max(0, Math.abs(y + 0.5 - 150 * scale) - 3 * scale) * params.cellSize);
     const sand = (x, y) => gameplay.bedDepth + ridge(y);
     const phi = gameplay.startSaturation;
-    const sim = makeSim({ ...base, sand, mixed: (x, y) => sand(x, y) * phi / (1 - phi), inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 3, rate: 0.02 } });
+    const sim = makeSim({ ...base, sand, mixed: (x, y) => sand(x, y) * phi / (1 - phi), inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 4 * scale - 1, rate: 0.02 } });
     await run(sim, 3600);
     const hw = await sim.readField('hw');
     let past = 0, upstream = 0;
-    hw.forEach((d, i) => { if (Math.floor(i / nx) > 165) past = Math.max(past, d); else if (Math.floor(i / nx) < 140) upstream = Math.max(upstream, d); });
+    hw.forEach((d, i) => { if (Math.floor(i / nx) > 165 * scale) past = Math.max(past, d); else if (Math.floor(i / nx) < 140 * scale) upstream = Math.max(upstream, d); });
     return { past, upstream };
   `);
   expect(r.upstream).toBeGreaterThan(1e-3);
@@ -237,9 +239,9 @@ test('the sandbox starts with a full basin behind a sand rim at the top end', as
     const rimRow = Math.round(gameplay.basinLength / params.cellSize);
     const x = nx >> 1;
     let rim = 0, below = 0, crest = 0;
-    for (let y = rimRow - 3; y <= rimRow + 3; y++) { rim = Math.max(rim, hs[y * nx + x] - gameplay.bedDepth); crest = Math.max(crest, H[y * nx + x] + hs[y * nx + x]); }
-    for (let i = (rimRow + 20) * nx; i < hw.length; i++) below = Math.max(below, hw[i]);
-    const i = (rimRow - 20) * nx + x;
+    for (let y = rimRow - 3 * scale; y <= rimRow + 3 * scale; y++) { rim = Math.max(rim, hs[y * nx + x] - gameplay.bedDepth); crest = Math.max(crest, H[y * nx + x] + hs[y * nx + x]); }
+    for (let i = (rimRow + 20 * scale) * nx; i < hw.length; i++) below = Math.max(below, hw[i]);
+    const i = (rimRow - 20 * scale) * nx + x;
     return { rim, behind: hw[i], freeboard: crest - (H[i] + hs[i] + hw[i]), below, floorSoaked: hm[i] === hs[i] };
   `);
   expect(r.rim).toBeGreaterThan(0.18);
@@ -273,7 +275,7 @@ test('left alone, the basin holds through the build and spills over during the f
     const past = async () => {
       const hw = await sim.readField('hw');
       let sum = 0;
-      for (let i = (rimRow + 12) * nx; i < hw.length; i++) sum += hw[i];
+      for (let i = (rimRow + 12 * scale) * nx; i < hw.length; i++) sum += hw[i];
       return sum * params.cellSize ** 2 * 1000;
     };
     await run(sim, 60 * 60);
@@ -289,4 +291,5 @@ test('left alone, the basin holds through the build and spills over during the f
   expect(r.afterBuild).toBeLessThan(1);
   expect(r.spilledAt).not.toBeNull();
   expect(r.spilledAt!).toBeLessThan(200);
+});
 });

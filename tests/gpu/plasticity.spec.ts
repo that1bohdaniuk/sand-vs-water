@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { inPage, setup } from './helpers';
+import { gridName, inPage, setup, strips } from './helpers';
 
 test.beforeEach(({ page }) => setup(page));
 
@@ -90,6 +90,10 @@ test('wet sand at the best saturation stands taller than dry or soaked sand', as
   expect(heights['0.25']).toBeGreaterThan(heights['0.45'] + 0.02);
 });
 
+// The sand step must stay stable at both qualities.
+for (const grid of strips) test.describe(gridName(grid), () => {
+test.beforeEach(({ page }) => setup(page, grid));
+
 test('thin sand films around a wet pile never run away at the speed limit', async ({ page }) => {
   test.setTimeout(360_000);
   const fastest = await inPage<number[]>(page, `
@@ -115,4 +119,5 @@ test('5000 steps of a wet pile produce no NaN', async ({ page }) => {
     return sim.stats();
   `);
   expect(stats.hasNaN).toBe(false);
+});
 });

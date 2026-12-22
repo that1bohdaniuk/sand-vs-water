@@ -29,6 +29,8 @@
       #start[hidden] { display: none; }
       #start h1 { margin: 0 0 8px; font-size: 22px; }
       #start .difficulties { display: flex; gap: 10px; margin: 12px 0 4px; }
+      #start .quality { display: flex; gap: 14px; margin-top: 12px; }
+      #start .quality label { white-space: nowrap; }
       #start button { flex: 1; padding: 8px; font: inherit; font-size: 16px; cursor: pointer; }
       #error { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: #1c1a17; font-size: 18px; }
       #error[hidden] { display: none; }
@@ -48,6 +50,7 @@
       <div>Mouse: move the hand · left: grab, drag to carve · right: pour, drag to draw a ridge · Shift+left: pat · Shift+right: shove · flick and let go: throw · Tab: next hand · M: sound · Esc: this screen</div>
       <div>The slope sets the difficulty:</div>
       <div class="difficulties"></div>
+      <div class="quality">Quality (reloads):</div>
     </div>
     <div id="panel"></div>
     <div id="error" role="alert" hidden></div>

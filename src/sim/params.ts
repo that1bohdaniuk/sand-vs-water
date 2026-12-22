@@ -1,24 +1,52 @@
+/** The sandbox's size in metres, at every quality. Each side must be a multiple of 0.4 m (one 8-cell tile of 5 cm cells). */
+export const strip = { width: 5.2, length: 30 };
+
+/**
+ * Simulation quality: the cell size and the water substeps that go with it. Halving the cells
+ * needs twice the substeps: that keeps cellSize / substepSeconds() the same, and with it the
+ * water's top speed (maxSpeed), the deepest stable water (maxStableDepth) and the stability of
+ * the sand step (sandWaveCells).
+ */
+export const qualities = {
+  standard: { cellSize: 0.05, waterSubsteps: 3 },
+  high: { cellSize: 0.025, waterSubsteps: 6 },
+};
+
+export type Quality = keyof typeof qualities;
+
+/** The parameters a quality sets: 104 x 600 cells at standard, 208 x 1200 at high. */
+function qualityParams(quality: Quality) {
+  const { cellSize, waterSubsteps } = qualities[quality];
+  return {
+    gridWidth: Math.round(strip.width / cellSize),
+    gridHeight: Math.round(strip.length / cellSize),
+    cellSize,
+    waterSubsteps,
+  };
+}
+
+const standard = qualityParams('standard');
+
 /** All simulation constants live here. Lengths are metres, times are seconds unless named otherwise. */
 export const params = {
   /**
    * Cells across the sandbox (x, east) and along it (y, south, away from the tap). Both are
-   * multiples of the 8-cell tile. 208 x 600 cells make a 10.4 x 30 m strip (the design's 5 m,
-   * doubled after playtesting).
+   * multiples of the 8-cell tile. Set by the quality (see setQuality).
    * A simulator takes the size when it is created; changing it later needs a new simulator.
    */
-  gridWidth: 208,
-  gridHeight: 600,
-  /** Width of one cell. */
-  cellSize: 0.05,
+  gridWidth: standard.gridWidth,
+  gridHeight: standard.gridHeight,
+  /** Width of one cell. Set by the quality. */
+  cellSize: standard.cellSize,
   gravity: 9.81,
   /** Fixed time step in milliseconds, independent of the screen's refresh rate. */
   stepMs: 1000 / 60,
   /**
    * Water updates per step. Explicit gravity waves are stable only while sqrt(g·h)·Δt/Δx stays
-   * below 1/√2, so this caps the water depth: about 1.8 m with 2 substeps, 4.1 m with 3.
-   * More substeps also allow faster flow (see maxSpeed).
+   * below 1/√2, so this caps the water depth: about 4.1 m at both qualities (see maxStableDepth).
+   * More substeps also allow faster flow (see maxSpeed). Set by the quality.
    */
-  waterSubsteps: 3,
+  waterSubsteps: standard.waterSubsteps,
   /** T: sand updates per water update (paper §4.3, Algorithm 1). */
   sandSubsteps: 3,
   /** Most steps run in one frame, so a hitch can't snowball. */
@@ -73,14 +101,32 @@ export const params = {
 
   /** Water or sand added per step while the mouse is held, in cubic metres. */
   pourPerStep: 0.02,
-  /** Radius of the pour, in cells. */
-  pourRadius: 8,
+  /** Radius of the pour. */
+  pourRadius: 0.4,
 };
 
 export type Params = typeof params;
 
 /** The starting values, for scenes to reset to before applying their own. */
 export const defaults: Readonly<Params> = { ...params };
+
+/**
+ * Switches to a quality, now and in the defaults that scenes reset to. Simulators and scenes made
+ * before it keep their old grid, so call it before making them.
+ */
+export function setQuality(quality: Quality): void {
+  Object.assign(params, qualityParams(quality));
+  Object.assign(defaults, qualityParams(quality));
+}
+
+/**
+ * Cells per 5 cm: 1 at standard, 2 at high. Scenes laid out in 5 cm cells multiply lengths by it,
+ * so they keep their size in metres at every quality.
+ */
+export const cellsPer5cm = (): number => 0.05 / params.cellSize;
+
+/** Where the centre of cell `c` is, counted in 5 cm cells (cell c itself at standard). */
+export const in5cmCells = (c: number): number => (c + 0.5) / cellsPer5cm() - 0.5;
 
 /**
  * Every gameplay number, as opposed to physics constants. All are starting values to tune in
@@ -101,14 +147,15 @@ export const gameplay = {
   /**
    * The basin at the top end: a sand rim across the strip `basinLength` from the top edge,
    * `rimHeight` above the bed, holding a lake that starts `basinFreeboard` below the rim's crest.
+   * The flow suits the 5.2 m strip: a wider strip has a bigger lake and needs more.
    * A source pours `sourceRate` litres per second into it all round, so left alone it spills.
    * Through the flood it rises steadily to `sourceRateEnd` at the end, so pressure builds.
    */
   basinLength: 2.5,
   rimHeight: 0.2,
   basinFreeboard: 0.05,
-  sourceRate: 20,
-  sourceRateEnd: 40,
+  sourceRate: 10,
+  sourceRateEnd: 20,
   /** Top speed of a hand, m/s: a running 10-12 year old. */
   handMaxSpeed: 4.5,
   /** How fast a hand speeds up or slows down, m/s². */
@@ -126,8 +173,8 @@ export const gameplay = {
   flickWindow: 0.1,
   /** How far beyond the top edge a hand can go, metres: the tap is there. */
   tapZone: 1,
-  /** Radius of a hand's brush, cells, and where its soft edge starts (share of the radius). */
-  brushRadius: 6,
+  /** Radius of a hand's brush, metres, and where its soft edge starts (share of the radius). */
+  brushRadius: 0.3,
   brushFalloff: 0.4,
   /** The round: sand builds, then water floods; water wins with this many litres past the far end. */
   buildTime: 60,
@@ -142,9 +189,9 @@ export const gameplay = {
   waterCarry: 50,
   sandTeamWater: 5,
   waterRate: 25,
-  /** Draw: width of the ridge it builds, cells. Carve: width of the bank on each side of the channel, cells. */
-  ridgeWidth: 8,
-  bankWidth: 3,
+  /** Draw: width of the ridge it builds, metres. Carve: width of the bank on each side of the channel, metres. */
+  ridgeWidth: 0.4,
+  bankWidth: 0.15,
   /** Pat: share of the gap to the target height closed per second at full strength. */
   patRate: 4,
   /** Extra cohesion pat gives the sand, Pa, and how long a press at full strength takes to give all of it, s. */

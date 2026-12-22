@@ -1,8 +1,8 @@
 import type { Scene } from '../sim/simulator';
-import { params } from '../sim/params';
+import { cellsPer5cm, params } from '../sim/params';
 
 const bump = (x: number, y: number, cx: number, cy: number) =>
-  0.35 * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / 18 ** 2);
+  0.35 * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (18 * cellsPer5cm()) ** 2);
 
 /** A hillside falling towards the camera into a flat pool area, with two mounds in the way. */
 export function slopeHeight(x: number, y: number): number {

@@ -554,12 +554,12 @@ export class Simulator {
     const data = new ArrayBuffer(brushBytes);
     new Float32Array(data, 0, 22).set([
       from.x / dx, from.y / dx, to.x / dx, to.y / dx, action.dir.x, action.dir.y, at.x / dx, at.y / dx,
-      kind === 'draw' ? g.ridgeWidth / 2 : g.brushRadius,
+      (kind === 'draw' ? g.ridgeWidth / 2 : g.brushRadius) / dx,
       Math.min(0.99, Math.max(0, g.brushFalloff)),
       action.strength, dt,
       g.sandRate * litres, g.waterRate * litres,
       g.sandCarry * litres, (team === 'water' ? g.waterCarry : g.sandTeamWater) * litres,
-      g.bankWidth, action.targetHeight ?? 0, g.patRate, g.packBonus / g.packTime, g.packBonus,
+      g.bankWidth / dx, action.targetHeight ?? 0, g.patRate, g.packBonus / g.packTime, g.packBonus,
       thrown ? g.throwRange / g.throwFlight : strokeSpeed,
     ]);
     new Uint32Array(data, 88, 6).set([

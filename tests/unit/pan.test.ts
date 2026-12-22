@@ -10,43 +10,43 @@ const inner = 1 - 2 * gameplay.cameraPanZone;
 
 describe('PanCamera', () => {
   it('stays still while the pointer moves around inside the middle rectangle', () => {
-    const camera = new PanCamera(5, 10);
+    const camera = new PanCamera(2, 10);
     for (let k = 0; k < 600; k++) camera.update([inner * Math.cos(k * 0.21) * 0.999, inner * Math.sin(k * 0.37) * 0.999], dt);
-    expect([camera.x, camera.y]).toEqual([5, 10]);
+    expect([camera.x, camera.y]).toEqual([2, 10]);
   });
 
   it('stays still when the pointer is off the view', () => {
-    const camera = new PanCamera(5, 10);
+    const camera = new PanCamera(2, 10);
     for (let k = 0; k < 60; k++) camera.update(null, dt);
-    expect([camera.x, camera.y]).toEqual([5, 10]);
+    expect([camera.x, camera.y]).toEqual([2, 10]);
   });
 
   it('scrolls towards the far end at the bottom edge and towards the tap at the top edge', () => {
-    const camera = new PanCamera(5, 10);
+    const camera = new PanCamera(2, 10);
     for (let k = 0; k < 60; k++) camera.update([0, -1], dt);
     expect(camera.y).toBeCloseTo(10 + gameplay.cameraPanSpeed, 6);
     for (let k = 0; k < 60; k++) camera.update([0, 1], dt);
     expect(camera.y).toBeCloseTo(10, 6);
-    expect(camera.x).toBe(5);
+    expect(camera.x).toBe(2);
   });
 
   it('scrolls sideways at the left and right edges', () => {
-    const camera = new PanCamera(5, 10);
+    const camera = new PanCamera(2, 10);
     for (let k = 0; k < 20; k++) camera.update([1, 0], dt);
-    expect(camera.x).toBeCloseTo(5 + gameplay.cameraPanSpeed / 3, 6);
+    expect(camera.x).toBeCloseTo(2 + gameplay.cameraPanSpeed / 3, 6);
     for (let k = 0; k < 20; k++) camera.update([-1, 0], dt);
-    expect(camera.x).toBeCloseTo(5, 6);
+    expect(camera.x).toBeCloseTo(2, 6);
     expect(camera.y).toBe(10);
   });
 
   it('scrolls faster the deeper the pointer is in the edge band', () => {
-    const camera = new PanCamera(5, 10);
+    const camera = new PanCamera(2, 10);
     for (let k = 0; k < 60; k++) camera.update([0, -(inner + 1) / 2], dt);
     expect(camera.y).toBeCloseTo(10 + gameplay.cameraPanSpeed / 2, 6);
   });
 
   it('stops short of both ends and both sides of the strip', () => {
-    const camera = new PanCamera(5, 10);
+    const camera = new PanCamera(2, 10);
     for (let k = 0; k < 3000; k++) camera.update([1, -1], dt);
     expect(camera.y).toBe(length - gameplay.cameraEndMargin);
     expect(camera.x).toBe(width - gameplay.cameraEndMargin);

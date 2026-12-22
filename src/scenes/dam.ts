@@ -1,4 +1,4 @@
-import { params, type Params } from '../sim/params';
+import { cellsPer5cm, in5cmCells, params, type Params } from '../sim/params';
 import type { Scene } from '../sim/simulator';
 
 /**
@@ -15,6 +15,8 @@ export const damPresets: Record<DamPreset, Partial<Params>> = {
   high: { exchange: 1.5e5, friction: 1.0 },
 };
 
+// The layout below is in 5 cm cells, whatever the quality (heights and slopes are in metres).
+const cell5cm = 0.05;
 const shelfEnd = 110;
 const shelfHeight = 1.2;
 const damCentre = 96;
@@ -25,9 +27,10 @@ const damSlope = 0.5;
 const startLevel = 0.25;
 
 /** First row behind the dam's downstream foot: water past here has got through or over it. */
-export const damLine = Math.ceil(damCentre + crestHalfWidth + damHeight / (damSlope * params.cellSize)) + 8;
+export const damLine = (): number => cellsPer5cm() * (Math.ceil(damCentre + crestHalfWidth + damHeight / (damSlope * cell5cm)) + 8);
 
-function ground(_x: number, y: number): number {
+function ground(_x: number, row: number): number {
+  const y = in5cmCells(row);
   return y < shelfEnd ? shelfHeight : Math.max(0, shelfHeight - (y - shelfEnd) * 0.01);
 }
 
@@ -39,8 +42,10 @@ function unevenness(x: number): number {
   return 0.04 * (0.5 * Math.sin(x * 0.173) + 0.3 * Math.sin(x * 0.419 + 1.3) + 0.2 * Math.sin(x * 0.051 + 2.1));
 }
 
-function damSand(x: number, y: number): number {
-  const fromCrest = Math.max(0, Math.abs(y + 0.5 - damCentre) - crestHalfWidth) * params.cellSize;
+function damSand(column: number, row: number): number {
+  const x = in5cmCells(column);
+  const y = in5cmCells(row);
+  const fromCrest = Math.max(0, Math.abs(y + 0.5 - damCentre) - crestHalfWidth) * cell5cm;
   return Math.max(0, damHeight * (1 + unevenness(x)) - damSlope * fromCrest);
 }
 
@@ -50,10 +55,10 @@ export function dam(preset: DamPreset): Scene {
     terrain: ground,
     sand: damSand,
     // The reservoir starts below the crest, against the dam's upstream face.
-    water: (x, y) => (y < damCentre ? Math.max(0, startLevel - damSand(x, y)) : 0),
-    // 0.2 m³/s was tuned on a 256-cell-wide grid. Scaled by the width, the reservoir rises equally
+    water: (x, y) => (in5cmCells(y) < damCentre ? Math.max(0, startLevel - damSand(x, y)) : 0),
+    // 0.2 m³/s was tuned on a grid 256 cells of 5 cm wide. Scaled by the width, the reservoir rises equally
     // fast on any grid, so the dam seeps and breaks on the same schedule.
-    inlet: { x0: 0, y0: 0, x1: params.gridWidth - 1, y1: 3, rate: 0.2 * (params.gridWidth / 256) },
+    inlet: { x0: 0, y0: 0, x1: params.gridWidth - 1, y1: 4 * cellsPer5cm() - 1, rate: 0.2 * (params.gridWidth / (256 * cellsPer5cm())) },
     params: damPresets[preset],
   };
 }

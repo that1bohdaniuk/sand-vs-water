@@ -1,4 +1,4 @@
-import { gameplay, params } from '../sim/params';
+import { gameplay } from '../sim/params';
 import type { Load } from '../sim/simulator';
 import type { Action } from './gesture';
 import type { Team, Vec2 } from './hand';
@@ -52,7 +52,6 @@ export class Ghost {
   update(action: Action | undefined, load: Load, tip: Vec2): GhostShape | null {
     const holds = load.sand + load.water >= nothing;
     const water = load.water >= nothing;
-    const dx = params.cellSize;
     const pours = action && (action.kind === 'pour' || action.kind === 'draw');
     if (pours && holds) {
       const last = this.points[this.points.length - 1];
@@ -62,12 +61,12 @@ export class Ghost {
       while (this.points.length > ghostSegments) this.points.shift();
       const path = [...this.points, { ...tip }];
       const segments = path.slice(1).map((p, k): [Vec2, Vec2] => [path[k], p]);
-      const halfWidth = (action.kind === 'draw' ? gameplay.ridgeWidth / 2 : gameplay.brushRadius) * dx;
+      const halfWidth = action.kind === 'draw' ? gameplay.ridgeWidth / 2 : gameplay.brushRadius;
       return { segments, halfWidth, water };
     }
     this.points = [];
     if (holds && !water && (!action || action.kind === 'idle')) {
-      return { segments: [[{ ...tip }, { ...tip }]], halfWidth: gameplay.brushRadius * dx, water: false };
+      return { segments: [[{ ...tip }, { ...tip }]], halfWidth: gameplay.brushRadius, water: false };
     }
     return null;
   }

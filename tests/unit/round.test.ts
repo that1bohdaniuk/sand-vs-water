@@ -81,18 +81,18 @@ describe('hands during the build', () => {
 });
 
 describe('the source through a round', () => {
-  it('pours 20 L/s through the build, then rises from 20 at the flood start to 30 at half time and 40 at the end', () => {
+  it('pours 10 L/s through the build, then rises from 10 at the flood start to 15 at half time and 20 at the end', () => {
     const round = new Round();
-    expect(round.sourceRate()).toBeCloseTo(20, 9);
+    expect(round.sourceRate()).toBeCloseTo(10, 9);
     play(round, 30);
-    expect(round.sourceRate()).toBeCloseTo(20, 9);
+    expect(round.sourceRate()).toBeCloseTo(10, 9);
     play(round, 30.01);
     expect(round.phase).toBe('flood');
-    expect(round.sourceRate()).toBeCloseTo(20, 1);
+    expect(round.sourceRate()).toBeCloseTo(10, 1);
     play(round, 90);
-    expect(round.sourceRate()).toBeCloseTo(30, 1);
+    expect(round.sourceRate()).toBeCloseTo(15, 1);
     play(round, 89.9);
     expect(round.phase).toBe('flood');
-    expect(round.sourceRate()).toBeCloseTo(40, 1);
+    expect(round.sourceRate()).toBeCloseTo(20, 1);
   });
 });

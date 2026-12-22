@@ -1,18 +1,18 @@
 import { test, expect } from '@playwright/test';
-import { gridName, inPage, setup, square, strip } from './helpers';
+import { conservationGrids, gridName, inPage, setup, square } from './helpers';
 
-// Conservation holds on the square grid the physics was tuned on and on the game's strip.
-for (const grid of [square, strip]) test.describe(`closed walls, ${gridName(grid)}`, () => {
+// Conservation holds on the square grid the physics was tuned on and on the game's strip, at both qualities.
+for (const grid of conservationGrids) test.describe(`closed walls, ${gridName(grid)}`, () => {
   test.beforeEach(({ page }) => setup(page, grid));
 
   test('a sandbox at rest stops simulating, and keeps its water and sand', async ({ page }) => {
     const r = await inPage<{ before: number; quiet: number; water: number[]; sand: number[] }>(page, `
       params.skipIdleTiles = true;
       // A dry sand disc that slumps and stops, and a lake already at rest in a pit.
-      const pit = (x, y) => Math.hypot(x - nx * 0.75, y - ny / 2) < 30;
+      const pit = (x, y) => Math.hypot(x - nx * 0.75, y - ny / 2) < 30 * scale;
       const sim = makeSim({
         terrain: (x, y) => (pit(x, y) ? 0 : 0.3),
-        sand: (x, y) => (Math.hypot(x - nx / 4, y - ny / 2) < 20 ? 0.1 : 0),
+        sand: (x, y) => (Math.hypot(x - nx / 4, y - ny / 2) < 20 * scale ? 0.1 : 0),
         water: (x, y) => (pit(x, y) ? 0.2 : 0),
       });
       const start = await sim.stats();
@@ -22,7 +22,7 @@ for (const grid of [square, strip]) test.describe(`closed walls, ${gridName(grid
       return { before, quiet: await sim.activeTiles(), water: [start.water, end.water], sand: [start.sand, end.sand] };
     `);
     expect(r.before).toBe((grid.width / 8) * (grid.height / 8));
-    expect(r.quiet).toBeLessThan(100);
+    expect(r.quiet).toBeLessThan(0.1 * r.before);
     expect(Math.abs(r.water[1] - r.water[0]) / r.water[0]).toBeLessThan(1e-3);
     expect(Math.abs(r.sand[1] - r.sand[0]) / r.sand[0]).toBeLessThan(1e-3);
   });
@@ -32,9 +32,9 @@ for (const grid of [square, strip]) test.describe(`closed walls, ${gridName(grid
   const slowAndFast = `
     params.idleSpeed = 0.05;
     const sim = makeSim({
-      terrain: (x, y) => (ny - y) * 0.0004,
+      terrain: (x, y) => (ny - y) * 0.0004 / scale,
       water: () => 0.05,
-      sand: (x, y) => (Math.hypot(x - nx / 2, y - ny * 0.7) < 25 ? 0.15 : 0),
+      sand: (x, y) => (Math.hypot(x - nx / 2, y - ny * 0.7) < 25 * scale ? 0.15 : 0),
     });
   `;
 
@@ -44,7 +44,7 @@ for (const grid of [square, strip]) test.describe(`closed walls, ${gridName(grid
       const before = (await sim.stats()).water;
       let active = 0;
       for (let k = 0; k < 600; k++) {
-        sim.addWater(nx / 4, 40, 4, params.pourPerStep);
+        sim.addWater(nx / 4, 40 * scale, 4 * scale, params.pourPerStep);
         sim.step();
         if (k === 300) active = await sim.activeTiles();
       }

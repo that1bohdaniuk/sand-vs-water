@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ballOf, Ghost, soundLevels } from '../../src/game/feel';
 import type { Action } from '../../src/game/gesture';
-import { gameplay, params } from '../../src/sim/params';
+import { gameplay } from '../../src/sim/params';
 
 const L = 0.001;
 const empty = { sand: 0, sandWater: 0, water: 0 };
@@ -46,7 +46,7 @@ describe('Ghost', () => {
     const g = new Ghost();
     const shape = g.update(act('idle', 0), sand, { x: 1, y: 1 });
     expect(shape?.segments).toEqual([[{ x: 1, y: 1 }, { x: 1, y: 1 }]]);
-    expect(shape?.halfWidth).toBeCloseTo(gameplay.brushRadius * params.cellSize, 9);
+    expect(shape?.halfWidth).toBeCloseTo(gameplay.brushRadius, 9);
     expect(g.update(act('idle', 0), empty, { x: 1, y: 1 })).toBeNull();
     expect(g.update(act('grab', 1), sand, { x: 1, y: 1 })).toBeNull();
   });
@@ -60,7 +60,7 @@ describe('Ghost', () => {
       shape = g.update(act('draw', 1, from, to), sand, to);
     }
     expect(shape!.segments.length).toBe(16);
-    expect(shape!.halfWidth).toBeCloseTo((gameplay.ridgeWidth / 2) * params.cellSize, 9);
+    expect(shape!.halfWidth).toBeCloseTo(gameplay.ridgeWidth / 2, 9);
     // It ends at the tip, and its points are about ghostSpacing apart.
     expect(shape!.segments[15][1]).toEqual({ x: 1, y: 1 + 0.05 * 100 });
     const [a, b] = shape!.segments[5];

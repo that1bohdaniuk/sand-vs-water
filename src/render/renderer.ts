@@ -74,7 +74,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     // Team: 0 sand, 1 water, plus 2 for the hand the player controls.
     shown.forEach((h, k) => {
       new Float32Array(data, 80 + 16 * k, 4).set([h.pos.x, h.pos.y, (h.team === 'water' ? 1 : 0) + (k === selected ? 2 : 0), gameplay.armReach]);
-      new Float32Array(data, 144 + 16 * k, 4).set([h.tip.x, h.tip.y, gameplay.brushRadius * params.cellSize, 0]);
+      new Float32Array(data, 144 + 16 * k, 4).set([h.tip.x, h.tip.y, gameplay.brushRadius, 0]);
       const b = feel.balls[k];
       if (b) new Float32Array(data, 208 + 16 * k, 4).set([b.radius, b.sandShare, b.wetness, b.pouring + (b.full ? 2 : 0)]);
     });

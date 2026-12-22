@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { gridName, inPage, setup, square, strip } from './helpers';
+import { conservationGrids, gridName, inPage, setup, square } from './helpers';
 
-// Conservation holds on the square grid the physics was tuned on and on the game's strip.
-for (const grid of [square, strip]) test.describe(`closed walls, ${gridName(grid)}`, () => {
+// Conservation holds on the square grid the physics was tuned on and on the game's strip, at both qualities.
+for (const grid of conservationGrids) test.describe(`closed walls, ${gridName(grid)}`, () => {
   test.beforeEach(({ page }) => setup(page, grid));
 
   test('addWater adds exactly the requested volume, also when it overlaps a corner', async ({ page }) => {

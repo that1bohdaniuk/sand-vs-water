@@ -16,12 +16,18 @@ import { dam } from './scenes/dam';
 import { figure4 } from './scenes/piles';
 import { sandbox, type Difficulty } from './scenes/sandbox';
 import { slope } from './scenes/slope';
-import { defaults, gameplay, gameplayDefaults, params } from './sim/params';
+import { defaults, gameplay, gameplayDefaults, params, setQuality, type Quality } from './sim/params';
 import { maxHands, Simulator, type Load, type Scene } from './sim/simulator';
+
+/** The chosen simulation quality, remembered in this browser. */
+const qualityKey = 'quality';
+const quality: Quality = localStorage.getItem(qualityKey) === 'high' ? 'high' : 'standard';
+// Before anything below takes the grid's size.
+setQuality(quality);
 
 const scenes: Scene[] = [
   sandbox('normal'), sandbox('easy'), sandbox('hard'),
-  slope, figure4, dam('low'), dam('medium'), dam('high'),
+  slope, figure4(), dam('low'), dam('medium'), dam('high'),
 ];
 
 /** Hands 0 and 1 play for side A, 2 and 3 for side B (see Round). */
@@ -123,6 +129,9 @@ async function main() {
     },
     onChange: () => simulator.wake(),
   });
+  // Which GPU Chrome picked. On a PC with two, it should be the graphics card, not the processor's.
+  const { vendor, architecture, description } = device.adapterInfo;
+  const gpu = `GPU  ${description || `${vendor} ${architecture}`}`;
   const timer = new PassTimer(device);
   const overlay = createOverlay(document.getElementById('overlay')!);
   const hud = document.getElementById('hud')!;
@@ -171,8 +180,9 @@ async function main() {
       view.update(pointer.at, params.stepMs / 1000);
       // While the button is held, the debug brush pours under the fingertip.
       const [x, y] = [hand.tip.x / params.cellSize, hand.tip.y / params.cellSize];
-      if (pointer.held && y >= 0 && panel.brush === 'sand') simulator.addSand(x, y, params.pourRadius, params.pourPerStep);
-      if (pointer.held && y >= 0 && panel.brush === 'water') simulator.addWater(x, y, params.pourRadius, params.pourPerStep);
+      const pourCells = Math.round(params.pourRadius / params.cellSize);
+      if (pointer.held && y >= 0 && panel.brush === 'sand') simulator.addSand(x, y, pourCells, params.pourPerStep);
+      if (pointer.held && y >= 0 && panel.brush === 'water') simulator.addWater(x, y, pourCells, params.pourPerStep);
       advance(simulator, players, 1, () => (wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes }), allowed);
       if (player.action?.kind === 'throw') gestureShown.lastThrow = { at: now, action: player.action };
       players.forEach((p, k) => { if (p.action?.kind === 'throw') thrown[k] = ballOf(loads[k] ?? empty, p.hand.team); });
@@ -212,6 +222,8 @@ async function main() {
     showHud(hud, round, playing ? goal() : 0, players, controlled, balls[controlled], carried, difficulty);
     // Short lines, so the readout stays clear of the minimap.
     const status = [
+      gpu,
+      `quality  ${quality}, ${simulator.width} x ${simulator.height}`,
       `${hand.team} hand`,
       describeGesture(player.action, gestureShown, now),
       `holds  sand ${(1000 * carried.sand).toFixed(1)} L  water ${(1000 * carried.water).toFixed(1)} L`,
@@ -223,13 +235,24 @@ async function main() {
   requestAnimationFrame(frame);
 }
 
-/** The start screen: the rules in brief and a difficulty to start a round with. Esc brings it back. */
+/** The start screen: the rules in brief and a difficulty to start a round with, and the simulation quality. Esc brings it back. */
 function createStartScreen(start: (difficulty: Difficulty) => void): HTMLElement {
   const screen = document.getElementById('start')!;
   for (const difficulty of ['easy', 'normal', 'hard'] as const) {
     const button = Object.assign(document.createElement('button'), { textContent: toolName(difficulty) });
     button.addEventListener('click', () => start(difficulty));
     screen.querySelector('.difficulties')!.append(button);
+  }
+  // The grid is fixed when the page starts, so another quality reloads it.
+  for (const choice of ['standard', 'high'] as const) {
+    const label = document.createElement('label');
+    const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'quality', checked: choice === quality });
+    input.addEventListener('change', () => {
+      localStorage.setItem(qualityKey, choice);
+      location.reload();
+    });
+    label.append(input, ` ${toolName(choice)}`);
+    screen.querySelector('.quality')!.append(label);
   }
   return screen;
 }

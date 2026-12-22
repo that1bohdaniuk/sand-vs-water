@@ -1,19 +1,27 @@
 import type { Page } from '@playwright/test';
+import type { Quality } from '../../src/sim/params';
 
-export type Grid = { width: number; height: number };
+/** A grid in cells. `quality` (standard if omitted) sets the cell size and the water substeps. */
+export type Grid = { width: number; height: number; quality?: Quality };
 
 /** The square grid the baseline was built and tuned on. Tests with fixed cell positions use it. */
 export const square: Grid = { width: 256, height: 256 };
 
-/** The game's sandbox: 10.4 x 30 m. */
-export const strip: Grid = { width: 208, height: 600 };
+/** The game's sandbox, 5.2 x 30 m, at each quality. */
+export const strip: Grid = { width: 104, height: 600 };
+export const highStrip: Grid = { width: 208, height: 1200, quality: 'high' };
+export const strips = [strip, highStrip];
 
-export const gridName = ({ width, height }: Grid) => `${width}x${height}`;
+/** Conservation runs on these: the square grid and the game's strip, each at both qualities. */
+export const conservationGrids: Grid[] = [square, strip, { ...square, quality: 'high' }, highStrip];
+
+export const gridName = ({ width, height, quality = 'standard' }: Grid) => `${width}x${height} ${quality}`;
 
 /**
  * Opens the game and puts small simulation helpers on `window`, next to the real GPU. Simulators
  * made with `makeSim` use `grid` (the game's own sandbox if omitted); `useGrid(w, h)` changes it,
- * and `nx`, `ny` always hold the current width and height in cells.
+ * and `nx`, `ny` always hold the current width and height in cells. `scale` is how many of the grid's
+ * cells make 5 cm (1 at standard, 2 at high), for tests that place things in 5 cm cells.
  */
 export async function setup(page: Page, grid?: Grid) {
   await page.goto('/');
@@ -28,6 +36,7 @@ export async function setup(page: Page, grid?: Grid) {
     const device = await initGPU();
     const { params } = paramsModule;
     // The page also runs the game, whose starting scene sets parameters of its own.
+    paramsModule.setQuality(grid?.quality ?? 'standard');
     Object.assign(params, paramsModule.defaults);
     Object.assign(paramsModule.gameplay, paramsModule.gameplayDefaults);
     const useGrid = (width: number, height: number) => {
@@ -38,6 +47,7 @@ export async function setup(page: Page, grid?: Grid) {
     const nx = () => params.gridWidth;
     Object.assign(window, {
       useGrid,
+      scale: paramsModule.cellsPer5cm(),
       params,
       maxDiffusion: paramsModule.maxDiffusion,
       makeSim(scene: object) {

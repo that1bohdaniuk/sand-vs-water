@@ -1,17 +1,19 @@
 import { test, expect } from '@playwright/test';
-import { inPage, setup, square } from './helpers';
+import { gridName, inPage, setup, square, strips } from './helpers';
 
-test('the sandbox is a 208 x 600 strip of 8x8 tiles', async ({ page }) => {
-  await setup(page);
-  const r = await inPage<{ width: number; height: number; cells: number; tiles: number }>(page, `
+for (const grid of strips) test.describe(gridName(grid), () => {
+test('the sandbox is a strip of 8x8 tiles, 5.2 x 30 m', async ({ page }) => {
+  await setup(page, grid);
+  const r = await inPage<{ width: number; height: number; metres: number[]; cells: number; tiles: number }>(page, `
     const sim = makeSim({});
-    return { width: params.gridWidth, height: params.gridHeight, cells: (await sim.readField('hw')).length, tiles: await sim.activeTiles() };
+    return { width: params.gridWidth, height: params.gridHeight, metres: [nx * params.cellSize, ny * params.cellSize], cells: (await sim.readField('hw')).length, tiles: await sim.activeTiles() };
   `);
-  expect(r).toEqual({ width: 208, height: 600, cells: 208 * 600, tiles: 26 * 75 });
+  const { width, height } = grid;
+  expect(r).toEqual({ width, height, metres: [expect.closeTo(5.2, 6), expect.closeTo(30, 6)], cells: width * height, tiles: (width * height) / 64 });
 });
 
 test('a scene sees x run across the strip and y along it', async ({ page }) => {
-  await setup(page);
+  await setup(page, grid);
   const r = await inPage<{ east: number; south: number; expected: number }>(page, `
     // A ramp along y: height says how far down the strip a cell is.
     const sim = makeSim({ terrain: (x, y) => y + x / 1000 });
@@ -19,16 +21,16 @@ test('a scene sees x run across the strip and y along it', async ({ page }) => {
     return { east: H[nx - 1], south: H[(ny - 1) * nx], expected: (nx - 1) / 1000 };
   `);
   expect(r.east).toBeCloseTo(r.expected, 6);
-  expect(r.south).toBeCloseTo(599, 6);
+  expect(r.south).toBeCloseTo(grid.height - 1, 6);
 });
 
 test('water poured near each of the four edges stays in the strip', async ({ page }) => {
-  await setup(page);
+  await setup(page, grid);
   const r = await inPage<{ poured: number; start: number; end: number; hasNaN: boolean; reached: number[] }>(page, `
     const sim = makeSim({});
     // On each edge, half of the disc lies outside the grid; all of the volume must still arrive.
     const spots = [[0, ny / 2], [nx - 1, ny / 2], [nx / 2, 0], [nx / 2, ny - 1]];
-    for (const [x, y] of spots) sim.addWater(x, y, 8, 0.1);
+    for (const [x, y] of spots) sim.addWater(x, y, 8 * scale, 0.1);
     const start = (await sim.stats()).water;
     await run(sim, 600);
     const end = await sim.stats();
@@ -44,11 +46,11 @@ test('water poured near each of the four edges stays in the strip', async ({ pag
 });
 
 test('sand poured into the four corners stays in the strip', async ({ page }) => {
-  await setup(page);
+  await setup(page, grid);
   const r = await inPage<{ start: number; end: number; hasNaN: boolean }>(page, `
     params.friction = 0.1;
     const sim = makeSim({});
-    for (const [x, y] of [[0, 0], [nx - 1, 0], [0, ny - 1], [nx - 1, ny - 1]]) sim.addSand(x, y, 10, 0.1);
+    for (const [x, y] of [[0, 0], [nx - 1, 0], [0, ny - 1], [nx - 1, ny - 1]]) sim.addSand(x, y, 10 * scale, 0.1);
     const start = (await sim.stats()).sand;
     await run(sim, 600);
     const end = await sim.stats();
@@ -57,6 +59,7 @@ test('sand poured into the four corners stays in the strip', async ({ page }) =>
   expect(r.hasNaN).toBe(false);
   expect(Math.abs(r.start - 0.4) / 0.4).toBeLessThan(1e-3);
   expect(Math.abs(r.end - r.start) / r.start).toBeLessThan(1e-3);
+});
 });
 
 test('a 256 x 256 run gives exactly the stats it gave before the grid became rectangular', async ({ page }) => {

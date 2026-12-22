@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { inPage, setup, type Grid } from './helpers';
+import { gridName, inPage, setup, type Grid } from './helpers';
 
 // A small sandbox, 4.8 x 8 m, so the tests that run the physics stay quick.
 const small: Grid = { width: 96, height: 160 };
+const smallHigh: Grid = { width: 192, height: 320, quality: 'high' };
 
 test.beforeEach(({ page }) => setup(page, small));
 
@@ -37,16 +38,22 @@ const lib = `
     return { x: x / sum, y: y / sum, sum: sum * dx * dx };
   };
   const minus = (a, b) => a.map((v, i) => v - b[i]);
+  // The brush's sizes in cells of the grid.
+  const cells = (metres) => Math.round(metres / dx);
 `;
+
+// Conservation, at both qualities.
+for (const grid of [small, smallHigh]) test.describe(gridName(grid), () => {
+test.beforeEach(({ page }) => setup(page, grid));
 
 test('every action conserves sand and water, except the tap, which makes water at 25 L/s times strength', async ({ page }) => {
   const r = await inPage<{ steps: Record<string, { sand: number; water: number }>; tapMade: number; tapExpected: number }>(page, `
     ${lib}
     // Sand on the left half, a puddle on the right.
     const sim = makeSim({
-      sand: (x, y) => (x < nx / 2 ? 0.15 + 0.001 * y : 0),
+      sand: (x, y) => (x < nx / 2 ? 0.15 + 0.001 * y / scale : 0),
       mixed: (x, y) => (x < nx / 2 ? 0.05 : 0),
-      water: (x, y) => (x >= nx / 2 + 4 ? 0.04 : 0),
+      water: (x, y) => (x >= nx / 2 + 4 * scale ? 0.04 : 0),
     });
     const start = await totals(sim);
     const steps = {};
@@ -108,6 +115,42 @@ test('a hand holds at most its ball: 30 L of sand, 50 L of water for the water t
   expect(r.water).toBeCloseTo(50, 4);
   expect(r.sandTeamWater).toBeCloseTo(5, 4);
 });
+});
+
+test('every brush covers the same area in metres at both qualities', async ({ page }) => {
+  const areas: Record<string, number>[] = [];
+  for (const grid of [small, smallHigh]) {
+    await setup(page, grid);
+    areas.push(await inPage<Record<string, number>>(page, `
+      ${lib}
+      const out = {};
+      // Square metres where a field changed.
+      const changed = (a, b) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 1e-9 ? 1 : 0), 0) * dx * dx;
+      const at = { x: 2.4, y: 4 }, end = { x: 2.4, y: 4.6 };
+      const full = { sand: g.sandCarry * L, sandWater: 0, water: 0 };
+      for (const kind of ['grab', 'carve', 'pour', 'draw', 'pat']) {
+        const sim = makeSim({ sand: (x, y) => 0.2 + 0.0005 * y / scale });
+        if (kind !== 'grab') sim.setLoad(0, full);
+        const before = await sim.readField('hs');
+        act(sim, 0, 'sand', action(kind, 1, at, kind === 'carve' || kind === 'draw' ? end : at, { targetHeight: 0.1 }));
+        out[kind] = changed(await sim.readField('hs'), before);
+      }
+      const sim = makeSim({});
+      const none = await sim.readField('hw');
+      sim.addWater(2.4 / dx, 4 / dx, cells(params.pourRadius), 0.02);
+      out['debug pour'] = changed(await sim.readField('hw'), none);
+      return out;
+    `));
+  }
+  const [standard, high] = areas;
+  console.log('brush areas m²', JSON.stringify(areas));
+  for (const kind of Object.keys(standard)) {
+    expect.soft(standard[kind], kind).toBeGreaterThan(0.1);
+    // Whole cells are counted, so a coarse edge is off by a few per cent.
+    expect.soft(high[kind] / standard[kind], kind).toBeGreaterThan(0.9);
+    expect.soft(high[kind] / standard[kind], kind).toBeLessThan(1.12);
+  }
+});
 
 test('brushes have a soft edge: at 90% of the radius a grab digs less than a quarter of the centre depth', async ({ page }) => {
   const r = await inPage<{ centre: number; edge: number; outside: number }>(page, `
@@ -118,7 +161,7 @@ test('brushes have a soft edge: at 90% of the radius a grab digs less than a qua
     act(sim, 0, 'sand', action('grab', 1, at), 40);
     const hs = await sim.readField('hs');
     const depth = (cells) => before[80 * nx + 48 + cells] - hs[80 * nx + 48 + cells];
-    return { centre: depth(0), edge: depth(Math.round(0.9 * g.brushRadius)), outside: depth(g.brushRadius + 1) };
+    return { centre: depth(0), edge: depth(Math.round(0.9 * cells(g.brushRadius))), outside: depth(cells(g.brushRadius) + 1) };
   `);
   expect(r.centre).toBeGreaterThan(0.005);
   expect(r.edge).toBeLessThan(0.25 * r.centre);
@@ -148,7 +191,7 @@ test('carve along 2 m in 4 steps leaves a continuous channel; spoil fills the ba
     stroke(b, 0, 'sand', 'carve', 1, points);
     const full = await b.readField('hs');
     const side = (from, to) => { let s = 0; for (let y = 2.2; y <= 3.8; y += dx) for (let c = from; c <= to; c++) { const i = cell(x0 + c * dx, y); s += full[i] - before[i]; } return s * dx * dx; };
-    const R = g.brushRadius, W = g.bankWidth;
+    const R = cells(g.brushRadius), W = cells(g.bankWidth);
     const dugFull = (before.reduce((s, v) => s + v, 0) - full.reduce((s, v) => s + v, 0)) * dx * dx;
     return {
       shallowest, ball, dug,
@@ -177,7 +220,7 @@ test('draw along a 2 m curve builds an 8-cell ridge whose crest follows the curv
     stroke(sim, 0, 'sand', 'draw', 0.4, points);
     const hs = await sim.readField('hs');
     let lowestCrest = Infinity, crestOff = 0, widthOk = true, outside = 0;
-    const R = g.ridgeWidth / 2;
+    const R = cells(g.ridgeWidth / 2);
     for (let k = 4; k <= 116; k += 2) {
       const p = points[k], q = points[k + 1];
       const along = unit(p, q), across = { x: -along.y, y: along.x };

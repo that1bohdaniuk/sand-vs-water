@@ -1,18 +1,20 @@
 import { test, expect } from '@playwright/test';
-import { inPage, setup } from './helpers';
+import { gridName, inPage, setup, strips } from './helpers';
 
-test.beforeEach(({ page }) => setup(page));
+type Run = { crossed: number | null; steps: number; hasNaN: boolean; water: number[]; sand: number[] };
+
+// The whole file runs at both qualities.
+for (const grid of strips) test.describe(gridName(grid), () => {
+test.beforeEach(({ page }) => setup(page, grid));
 
 test('an inlet adds exactly its flow rate', async ({ page }) => {
   const r = await inPage<{ added: number; expected: number }>(page, `
-    const sim = makeSim({ inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 3, rate: 0.2 } });
+    const sim = makeSim({ inlet: { x0: 0, y0: 0, x1: nx - 1, y1: 4 * scale - 1, rate: 0.2 } });
     await run(sim, 120);
     return { added: (await sim.stats()).water, expected: 0.2 * 120 * params.stepMs / 1000 };
   `);
   expect(r.added).toBeCloseTo(r.expected, 4);
 });
-
-type Run = { crossed: number | null; steps: number; hasNaN: boolean; water: number[]; sand: number[] };
 
 test('the dam fails sooner the weaker its sand-water exchange and friction (Figure 8)', async ({ page }) => {
   test.setTimeout(600_000);
@@ -28,7 +30,7 @@ test('the dam fails sooner the weaker its sand-water exchange and friction (Figu
         await run(sim, 30);
         steps += 30;
         const [hw, hm] = [await sim.readField('hw'), await sim.readField('hwMixed')];
-        for (let i = damLine * nx; i < hw.length; i++) if (hw[i] + hm[i] > 1e-3) { crossed = steps; break; }
+        for (let i = damLine() * nx; i < hw.length; i++) if (hw[i] + hm[i] > 1e-3) { crossed = steps; break; }
       }
       await run(sim, 300);
       steps += 300;
@@ -53,4 +55,5 @@ test('the dam fails sooner the weaker its sand-water exchange and friction (Figu
   // overflow a watertight dam of the same shape.
   expect(rigid.crossed).not.toBeNull();
   expect(high.crossed!).toBeLessThan(rigid.crossed!);
+});
 });

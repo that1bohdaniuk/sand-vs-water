@@ -1,4 +1,4 @@
-import { gameplay, params } from '../sim/params';
+import { cellsPer5cm, gameplay, in5cmCells, params } from '../sim/params';
 import type { Scene } from '../sim/simulator';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -9,13 +9,13 @@ const drops: Record<Difficulty, () => number> = {
   hard: () => gameplay.dropHard,
 };
 
-/** Side slope of the basin's rim, metres of height per metre, and half the width of its crest, cells. */
+/** Side slope of the basin's rim, metres of height per metre, and half the width of its crest, metres. */
 const rimSlope = 0.5;
-const crestHalfWidth = 3;
+const crestHalfWidth = 0.15;
 
 /**
  * A rim is never perfectly even. A repeatable ±4% wobble along it gives the water a few weak
- * spots, as in the dam scenes.
+ * spots, as in the dam scenes. `x` counts 5 cm cells, so the spots stay put at every quality.
  */
 function unevenness(x: number): number {
   return 0.04 * (0.5 * Math.sin(x * 0.173) + 0.3 * Math.sin(x * 0.419 + 1.3) + 0.2 * Math.sin(x * 0.051 + 2.1));
@@ -40,8 +40,8 @@ export function sandbox(difficulty: Difficulty, { basin = true } = {}): Scene {
   const rimRow = () => Math.round(gameplay.basinLength / params.cellSize);
   const rim = (x: number, y: number) => {
     if (!basin) return 0;
-    const fromCrest = Math.max(0, Math.abs(y + 0.5 - rimRow()) - crestHalfWidth) * params.cellSize;
-    return Math.max(0, gameplay.rimHeight * (1 + unevenness(x)) - rimSlope * fromCrest);
+    const fromCrest = Math.max(0, Math.abs(y + 0.5 - rimRow()) * params.cellSize - crestHalfWidth);
+    return Math.max(0, gameplay.rimHeight * (1 + unevenness(in5cmCells(x))) - rimSlope * fromCrest);
   };
   const sand = (x: number, y: number) => gameplay.bedDepth + rim(x, y);
   // The lake's level: the lowest point of the rim's crest, less the freeboard.
@@ -55,7 +55,7 @@ export function sandbox(difficulty: Difficulty, { basin = true } = {}): Scene {
     water,
     // φ = mixed / (mixed + sand), so mixed = sand · φ / (1 - φ). Under the lake the sand is full.
     mixed: (x, y) => (water(x, y) > 0 ? sand(x, y) : (sand(x, y) * phi()) / (1 - phi())),
-    inlet: basin ? { x0: 0, y0: 0, x1: params.gridWidth - 1, y1: 3, rate: gameplay.sourceRate / 1000 } : undefined,
+    inlet: basin ? { x0: 0, y0: 0, x1: params.gridWidth - 1, y1: 4 * cellsPer5cm() - 1, rate: gameplay.sourceRate / 1000 } : undefined,
     drain: true,
     params: { soakInstantly: false },
   };
