@@ -2,21 +2,22 @@ import { createOverlay } from './debug/overlay';
 import { createPanel } from './debug/panel';
 import { PassTimer } from './debug/timing';
 import { initGPU, showError } from './gpu/device';
-import { Feedback } from './game/feedback';
-import { Hand, teamTools, type Team } from './game/hand';
+import { ballOf, Ghost, soundLevels, type Ball } from './game/feel';
+import { Gesture, type Action } from './game/gesture';
+import { Hand, type Team } from './game/hand';
 import { PanCamera } from './game/pan';
 import { advance, type Player } from './game/play';
 import { Round, type Side } from './game/round';
+import { createSound } from './game/sound';
 import { stepsFor } from './loop';
 import { follow, pointOnPlane } from './render/camera';
-import { createRenderer } from './render/renderer';
+import { createRenderer, type FlyingBall } from './render/renderer';
 import { dam } from './scenes/dam';
 import { figure4 } from './scenes/piles';
 import { sandbox, type Difficulty } from './scenes/sandbox';
 import { slope } from './scenes/slope';
 import { defaults, gameplay, gameplayDefaults, params } from './sim/params';
-import { Simulator, type Load, type Scene } from './sim/simulator';
-import type { ToolReport } from './sim/tools';
+import { maxHands, Simulator, type Load, type Scene } from './sim/simulator';
 
 const scenes: Scene[] = [
   sandbox('normal'), sandbox('easy'), sandbox('hard'),
@@ -33,7 +34,8 @@ async function main() {
   let scene = scenes[0];
   simulator.load(scene);
   const render = createRenderer(device, canvas, simulator, document.getElementById('minimap') as HTMLCanvasElement);
-  const pointer = trackPointer(canvas);
+  const sound = createSound(maxHands);
+  const pointer = trackPointer(canvas, sound.start);
   const width = params.gridWidth * params.cellSize;
   /** Height of the starting surface (ground and sand) under a point in metres, for aiming. */
   const surfaceAt = (x: number, y: number) => {
@@ -54,7 +56,9 @@ async function main() {
     players = (['A', 'A', 'B', 'B'] as Side[]).map((side, k) => {
       const team = sides[side];
       const start = { x: k % handsPerSide === 0 ? 1.5 : width - 1.5, y: team === 'sand' ? 8 : -0.5 };
-      return { hand: new Hand(team, start), target: { ...start }, held: false };
+      // Pat flattens toward the sand height under the fingertip when its stroke starts.
+      const gesture = new Gesture((at) => simulator.surfaceHeightAt(at));
+      return { hand: new Hand(team, start), target: { ...start }, held: false, gesture };
     });
     lookAt(players[controlled].hand);
   };
@@ -83,13 +87,13 @@ async function main() {
   };
   const startScreen = createStartScreen(startRound);
 
-  listenForKeys(canvas, {
-    hand: () => players[controlled].hand,
+  listenForKeys({
     next: (step) => {
       controlled = (controlled + step + players.length) % players.length;
       lookAt(players[controlled].hand);
     },
     menu: () => (startScreen.hidden = !startScreen.hidden),
+    mute: () => sound.toggleMute(),
   });
   const panel = createPanel(document.getElementById('panel')!, scenes.map((s) => s.name), {
     // A new scene starts from the default parameters plus its own. A sandbox starts a round.
@@ -124,10 +128,15 @@ async function main() {
   const hud = document.getElementById('hud')!;
   const goal = trackGoal(simulator);
   const hands = trackHands(simulator);
-  const feedback = new Feedback();
-  const message = document.getElementById('tool-message')!;
   const allowed = (team: Team) => (round ? round.toolsActive(team) : true);
 
+  /** The last throw stays in the readout a moment, since it lasts a single step. */
+  const gestureShown: { lastThrow?: { at: number; action: Action } } = {};
+  const ghost = new Ghost();
+  /** Each hand's ball as it left the hand, until the readback shows it in the air; and the flights last frame. */
+  const thrown: (Ball | undefined)[] = [];
+  let flyingLast = new Map<number, FlyingBall>();
+  const empty: Load = { sand: 0, sandWater: 0, water: 0 };
   let frames = 0;
   let last = performance.now();
   let pending = 0;
@@ -146,32 +155,65 @@ async function main() {
     const { hand } = player;
     const aim = pointer.at && pointOnPlane(pointer.at[0], pointer.at[1], surfaceAt(hand.pos.x, hand.pos.y));
     if (aim) player.target = aim;
-    // The button uses the hand's tool, unless the panel's debug brush is on.
-    players.forEach((p) => (p.held = p === player && pointer.held && panel.brush === 'tools'));
+    // The buttons drive the hand's gesture, unless the panel's debug brush is on.
+    const loads = hands();
+    const carried = loads[controlled] ?? empty;
+    players.forEach((p) => {
+      const mine = p === player && panel.brush === 'tools';
+      p.held = mine && pointer.held;
+      p.right = mine && pointer.right;
+      p.shift = mine && pointer.shift;
+      p.holding = p === player && carried.sand + carried.water > 0;
+    });
     // The round's clock runs once a difficulty is chosen.
     const playing = round && startScreen.hidden;
     for (let i = 0; i < steps; i++) {
       view.update(pointer.at, params.stepMs / 1000);
-      // While the button is held, the debug brush pours under the hand.
-      const [x, y] = [hand.pos.x / params.cellSize, hand.pos.y / params.cellSize];
+      // While the button is held, the debug brush pours under the fingertip.
+      const [x, y] = [hand.tip.x / params.cellSize, hand.tip.y / params.cellSize];
       if (pointer.held && y >= 0 && panel.brush === 'sand') simulator.addSand(x, y, params.pourRadius, params.pourPerStep);
       if (pointer.held && y >= 0 && panel.brush === 'water') simulator.addWater(x, y, params.pourRadius, params.pourPerStep);
       advance(simulator, players, 1, () => (wholeStep ? { whole: timer.writes('simulation') } : { perPass: timer.writes }), allowed);
+      if (player.action?.kind === 'throw') gestureShown.lastThrow = { at: now, action: player.action };
+      players.forEach((p, k) => { if (p.action?.kind === 'throw') thrown[k] = ballOf(loads[k] ?? empty, p.hand.team); });
       if (playing) round!.update(params.stepMs / 1000, goal());
+      // The source pours harder as the flood goes on.
+      if (round) simulator.setInletRate(round.sourceRate() / 1000);
     }
     follow(view.x, view.y, surfaceAt(view.x, view.y));
 
-    render(players.map((p) => p.hand), controlled, timer.writes('render'));
+    // What the hands show and sound like.
+    const balls = players.map((p, k) => ballOf(loads[k] ?? empty, p.hand.team, p.action));
+    // A ball just thrown has left the hand, even before the readback shows it in the air.
+    players.forEach((p, k) => {
+      const air = loads[maxHands + k];
+      if (thrown[k] && !(air && air.sand + air.water > 0)) balls[k] = ballOf(empty, p.hand.team);
+    });
+    const flying = new Map(simulator.flights.map((f) => {
+      const air = loads[maxHands + f.hand];
+      const ball = air && air.sand + air.water > 0 ? ballOf(air, f.team) : thrown[f.hand] ?? ballOf(empty, f.team);
+      return [f.hand, { from: f.from, landing: f.landing, progress: f.progress, ball }];
+    }));
+    // A ball that was in the air last frame and isn't now has landed.
+    for (const [k, f] of flyingLast) {
+      if (!flying.has(k)) {
+        sound.splash(Math.min(1, f.ball.radius / 0.23), f.ball.sandShare < 0.5);
+        thrown[k] = undefined;
+      }
+    }
+    flyingLast = flying;
+    const shape = ghost.update(player.action, carried, hand.tip);
+    players.forEach((p, k) => sound.play(k, soundLevels(allowed(p.hand.team) ? p.action : undefined, balls[k], p.hand.team)));
+    render(players.map((p) => p.hand), controlled, timer.writes('render'), {
+      balls, ghost: allowed(hand.team) ? shape : null, flights: [...flying.values()], time: now / 1000,
+    });
 
     timer.collect();
-    const carried = hands().loads[controlled] ?? { sand: 0, sandWater: 0, water: 0 };
-    showMessage(message, feedback.update(now, hand, player.held, hands().reports[controlled], carried, allowed(hand.team)));
-    showHud(hud, round, playing ? goal() : 0, players, controlled, carried, difficulty);
+    showHud(hud, round, playing ? goal() : 0, players, controlled, balls[controlled], carried, difficulty);
     // Short lines, so the readout stays clear of the minimap.
     const status = [
-      `${toolName(hand.tool)} · ${hand.team} hand`,
-      hint(hand),
-      `keys 1-${teamTools[hand.team].length}, wheel; Tab hand`,
+      `${hand.team} hand`,
+      describeGesture(player.action, gestureShown, now),
       `holds  sand ${(1000 * carried.sand).toFixed(1)} L  water ${(1000 * carried.water).toFixed(1)} L`,
     ];
     if (scene.drain) status.push(`past the far end  ${goal().toFixed(1)} L`);
@@ -192,19 +234,19 @@ function createStartScreen(start: (difficulty: Difficulty) => void): HTMLElement
   return screen;
 }
 
-/** The round at the top of the view: phase and time, litres through, score, and the hand you play. */
-function showHud(hud: HTMLElement, round: Round | null, litres: number, players: Player[], controlled: number, carried: Load, difficulty: Difficulty) {
+/** The round at the top of the view: phase and time, litres through, score, and the hand you play and its ball. */
+function showHud(hud: HTMLElement, round: Round | null, litres: number, players: Player[], controlled: number, ball: Ball, carried: Load, difficulty: Difficulty) {
   const { hand } = players[controlled];
   const number = players.filter((p, k) => p.hand.team === hand.team && k <= controlled).length;
-  const you = `You: ${hand.team} hand ${number} of ${handsPerSide} · ${toolName(hand.tool)} · holds ${(1000 * carried.sand).toFixed(1)} L sand, ${(1000 * carried.water).toFixed(1)} L water`;
+  const you = `You: ${hand.team} hand ${number} of ${handsPerSide} · ${describeBall(ball, carried, hand.team)}`;
   const lines: string[] = [];
   if (!round) {
-    lines.push('Free play: every tool works, no clock', you);
+    lines.push('Free play: every hand works, no clock', you);
   } else {
     const seconds = Math.ceil(Math.max(0, round.timeLeft));
     const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     const headline = round.phase === 'build' ? `BUILD ${time} · the sand team builds, the water team waits`
-      : round.phase === 'flood' ? `FLOOD ${time} · ${litres.toFixed(1)} of ${gameplay.winLiters} L past the far end`
+      : round.phase === 'flood' ? `FLOOD ${time} · ${litres.toFixed(1)} of ${gameplay.winLiters} L past the far end · source ${Math.round(round.sourceRate())} L/s`
       : `${round.winner === 'water' ? 'WATER' : 'SAND'} TEAM WINS · next round in ${time}, teams swap`;
     lines.push(headline);
     lines.push(`Round ${round.number} (${difficulty}) · side A plays ${round.sides.A}, side B ${round.sides.B} · score A ${round.score.A} : ${round.score.B} B`);
@@ -217,70 +259,66 @@ function showHud(hud: HTMLElement, round: Round | null, litres: number, players:
 
 const toolName = (tool: string) => tool[0].toUpperCase() + tool.slice(1);
 
-/** What the current tool does, in a few words (short: the readout stays clear of the minimap). */
-function hint(hand: Hand): string {
-  switch (hand.tool) {
-    case 'carry': return 'hold: dig; again: drop';
-    case 'shove': return 'hold + move: bulldoze';
-    case 'trench': return 'hold + drag: dig channel';
-    case 'pack': return 'hold: harden the sand';
-    case 'wet': return 'puddle: scoop; sand: wet';
-    case 'fill': return 'hold on the blue tap';
-    case 'scoop': return 'hold on water: lift it';
-    case 'push': return `hold + move: ${hand.pushLeft.toFixed(1)} s left`;
-    case 'splash': return 'hold: throw your water';
+/** The ball in words: what it holds against what it can hold. */
+function describeBall(ball: Ball, load: Load, team: Team): string {
+  if (ball.radius <= 0) return 'empty hand';
+  const litres = (v: number) => (1000 * v).toFixed(load.sand + load.water < 0.01 ? 1 : 0);
+  const full = ball.full ? ' · full' : '';
+  if (load.sand > 0) {
+    const water = load.water > 0 ? ` + ${litres(load.water)} L water` : '';
+    return `ball ${litres(load.sand)} of ${gameplay.sandCarry} L sand${water}${full}`;
   }
+  const cap = team === 'water' ? gameplay.waterCarry : gameplay.sandTeamWater;
+  return `ball ${litres(load.water)} of ${cap} L water${full}`;
 }
 
 /**
- * Number keys and the mouse wheel choose the hand's tool (only its team's), Tab takes over the next
- * hand (Shift+Tab the one before), Esc shows or hides the start screen.
+ * The gesture in a few words, for the readout: what the buttons do now and how strong, or the last
+ * throw for a second after it.
  */
-function listenForKeys(canvas: HTMLCanvasElement, on: { hand: () => Hand; next: (step: number) => void; menu: () => void }) {
-  const hand = on.hand;
+function describeGesture(action: Action | undefined, shown: { lastThrow?: { at: number; action: Action } }, now: number): string {
+  const thrown = shown.lastThrow;
+  if (thrown && now - thrown.at < 1000) {
+    const { dir, strength } = thrown.action;
+    const degrees = Math.round((Math.atan2(dir.x, dir.y) * 180) / Math.PI);
+    return `gesture: throw ${Math.round(100 * strength)}% at ${degrees}°`;
+  }
+  if (!action || action.kind === 'idle') return 'gesture: idle';
+  const height = action.kind === 'pat' && action.targetHeight !== undefined ? ` to ${action.targetHeight.toFixed(2)} m` : '';
+  return `gesture: ${action.kind} ${Math.round(100 * action.strength)}%${height}`;
+}
+
+/** Tab takes over the next hand (Shift+Tab the one before), Esc shows or hides the start screen, M mutes. */
+function listenForKeys(on: { next: (step: number) => void; menu: () => void; mute: () => void }) {
   window.addEventListener('keydown', (event) => {
     // Keys typed into a text box or a list are theirs. A slider, button or radio in the debug panel
     // keeps the focus after a click, so keys aimed there still play.
     const target = event.target;
     const typing = target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && !['range', 'radio', 'checkbox', 'button'].includes(target.type));
     if (typing) return;
-    if (event.key >= '1' && event.key <= '9') hand().selectTool(Number(event.key));
     if (event.key === 'Tab') {
       event.preventDefault();
       on.next(event.shiftKey ? -1 : 1);
     }
     if (event.key === 'Escape') on.menu();
+    if (event.key === 'm' || event.key === 'M') on.mute();
   });
-  canvas.addEventListener('wheel', (event) => {
-    event.preventDefault();
-    hand().cycleTool(Math.sign(event.deltaY));
-  }, { passive: false });
 }
 
 /**
- * What each hand carries and what its tool last did, read from the GPU ten times a second
- * without waiting for it.
+ * What each hand holds (and each ball in the air), read back from the GPU (128 bytes) each time
+ * it is asked, if the last read is done, without waiting for it: the balls grow smoothly.
  */
 function trackHands(simulator: Simulator) {
-  let state: { loads: Load[]; reports: ToolReport[] } = { loads: [{ sand: 0, sandWater: 0, water: 0 }], reports: [] };
+  let loads: Load[] = [];
   let reading = false;
-  setInterval(() => {
-    if (reading) return;
-    reading = true;
-    Promise.all([simulator.loads, simulator.reports])
-      .then(([loads, reports]) => (state = { loads, reports }))
-      .finally(() => (reading = false));
-  }, 100);
-  return () => state;
-}
-
-/** Puts the tool message under the view, and in the console when it changes, for debugging. */
-function showMessage(element: HTMLElement, message: { text: string; ok: boolean } | null) {
-  const text = message?.text ?? '';
-  if (element.textContent === text) return;
-  element.textContent = text;
-  element.className = message ? (message.ok ? 'ok' : 'wrong') : '';
-  if (message) console.info(`[tool] ${message.ok ? 'ok' : 'wrong'}: ${text}`);
+  return () => {
+    if (!reading) {
+      reading = true;
+      simulator.loads.then((l) => (loads = l)).finally(() => (reading = false));
+    }
+    return loads;
+  };
 }
 
 /** The litres past the far end, read from the GPU ten times a second without waiting for it. */
@@ -297,22 +335,32 @@ function trackGoal(simulator: Simulator) {
 
 /**
  * Where the mouse is on the canvas (screen coordinates -1..1, y up), or null once it has left,
- * and whether its button is held.
+ * whether its left (`held`) and right buttons are held, and whether Shift is down.
  */
-function trackPointer(canvas: HTMLCanvasElement) {
-  const state = { at: null as [number, number] | null, held: false };
+function trackPointer(canvas: HTMLCanvasElement, firstPress: () => void) {
+  const state = { at: null as [number, number] | null, held: false, right: false, shift: false };
   const update = (event: PointerEvent) => {
     const box = canvas.getBoundingClientRect();
     state.at = [((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2];
     state.held = (event.buttons & 1) !== 0;
+    state.right = (event.buttons & 2) !== 0;
+    state.shift = event.shiftKey;
   };
+  // The right button is a control, not a menu.
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  // Shift counts the moment it is pressed, even with the mouse still.
+  window.addEventListener('keydown', (event) => { if (event.key === 'Shift') state.shift = true; });
+  window.addEventListener('keyup', (event) => { if (event.key === 'Shift') state.shift = false; });
+  window.addEventListener('blur', () => Object.assign(state, { held: false, right: false, shift: false }));
   canvas.addEventListener('pointerdown', (event) => {
+    // Browsers start sound only after a press.
+    firstPress();
     canvas.setPointerCapture(event.pointerId);
     update(event);
   });
   canvas.addEventListener('pointermove', update);
-  canvas.addEventListener('pointerup', () => (state.held = false));
-  canvas.addEventListener('pointercancel', () => (state.held = false));
+  canvas.addEventListener('pointerup', update);
+  canvas.addEventListener('pointercancel', () => Object.assign(state, { held: false, right: false }));
   // Off the canvas the hand heads for the last point aimed at, instead of running on.
   canvas.addEventListener('pointerleave', () => (state.at = null));
   return state;

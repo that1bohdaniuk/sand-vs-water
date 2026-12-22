@@ -1,14 +1,29 @@
 import { params } from '../sim/params';
 import type { Simulator, StepTiming } from '../sim/simulator';
+import { Gesture, type Action } from './gesture';
 import type { Hand, Team, Vec2 } from './hand';
 
-/** A hand, where its player points, and whether the button is held. */
-export type Player = { hand: Hand; target: Vec2; held: boolean };
+/**
+ * A hand, where its player points, and the buttons: `held` is the left button, `right` the right
+ * one, `shift` the Shift key. `holding`: whether the hand carries anything (for throws). Each step
+ * fills in `action`, what the gesture came to; `gesture` is made on the first step if not given.
+ */
+export type Player = {
+  hand: Hand;
+  target: Vec2;
+  held: boolean;
+  right?: boolean;
+  shift?: boolean;
+  holding?: boolean;
+  gesture?: Gesture;
+  action?: Action;
+};
 
 /**
- * Runs `steps` simulation steps. In each, every hand moves towards its target and uses its tool
- * once (hand k is the simulator's hand k), then the sandbox steps. Tools act per step, never per
- * frame, so a slow frame that runs two steps does exactly what two fast frames do.
+ * Runs `steps` simulation steps. In each, every hand moves towards its target, its gesture turns
+ * the buttons into an action, and the simulator applies that action with the hand's brush (hand k
+ * is the simulator's hand k); then the sandbox steps. Everything acts per step, never per frame, so a slow
+ * frame that runs two steps does exactly what two fast frames do.
  */
 export function advance(
   simulator: Simulator,
@@ -20,16 +35,16 @@ export function advance(
 ): void {
   const dt = params.stepMs / 1000;
   for (let s = 0; s < steps; s++) {
-    players.forEach(({ hand, target, held }, k) => {
+    players.forEach((player, k) => {
+      const { hand, target } = player;
       hand.update(target, dt);
-      // Push is rationed: holding it uses up the hand's Push time, and when that is gone it does nothing.
-      let using = held && allowed(hand.team);
-      if (using && hand.tool === 'push') {
-        // Rounding leaves a hair of time after the last full step: that counts as used up.
-        using = hand.pushLeft > 1e-9;
-        hand.pushLeft = Math.max(0, hand.pushLeft - dt);
-      }
-      simulator.applyTool(k, hand.tool, hand.pos, hand.vel, using);
+      player.gesture ??= new Gesture();
+      const action = player.gesture.update(
+        { left: player.held, right: player.right ?? false, shift: player.shift ?? false, pointer: target, holding: player.holding },
+        hand.tip, dt);
+      player.action = action;
+      // Outside its team's phase a hand still moves, but its actions do nothing.
+      simulator.apply(k, hand.team, allowed(hand.team) ? action : { ...action, kind: 'idle', strength: 0 });
     });
     simulator.step(timing?.());
   }

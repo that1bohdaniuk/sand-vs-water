@@ -67,63 +67,42 @@ test('Reset keeps slider changes, switching scenes restores defaults', async ({ 
   expect(await friction()).toBe(0.6);
 });
 
-test('number keys and the wheel switch tools, Tab takes over the next hand, and the readout shows what the hand carries', async ({ page }) => {
+test('Tab takes over the next hand, number keys change nothing, and the readout shows what the hand holds', async ({ page }) => {
   await page.goto('/');
   await startRound(page);
   const overlay = page.locator('#overlay');
-  await expect(overlay).toContainText('Carry · sand hand');
+  await expect(overlay).toContainText('sand hand');
   await expect(overlay).toContainText('holds  sand 0.0 L  water 0.0 L');
   await page.keyboard.press('3');
-  await expect(overlay).toContainText('Trench · sand hand');
-  const box = (await page.locator('#view').boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.wheel(0, 100);
-  await expect(overlay).toContainText('Pack · sand hand');
+  await expect(overlay).toContainText('sand hand');
   // Hands 1 and 2 are sand, 3 and 4 water.
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  await expect(overlay).toContainText('Fill · water hand');
-  // The water hand has four tools: 5 does nothing.
-  await page.keyboard.press('5');
-  await expect(overlay).toContainText('Fill · water hand');
-  // Back to the first sand hand: digging the sandbox with Carry fills it.
+  await expect(overlay).toContainText('water hand');
+  // Back to the first sand hand: grabbing the sandbox's sand fills its ball.
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  await page.keyboard.press('1');
+  const box = (await page.locator('#view').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await expect(overlay).toContainText(/holds {2}sand [1-9]\d*\.\d L/, { timeout: 5000 });
   await page.mouse.up();
 });
 
-test('a message under the view says when a tool works and when it is used wrong', async ({ page }) => {
-  const logged: string[] = [];
-  page.on('console', (m) => { if (m.text().startsWith('[tool]')) logged.push(m.text()); });
+test('during the build the water hand does nothing, however long it holds', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#overlay')).toContainText('fps');
   await startRound(page);
-  const message = page.locator('#tool-message');
+  const overlay = page.locator('#overlay');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(overlay).toContainText('water hand');
   const box = (await page.locator('#view').boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  // Carry on the sandbox's sand: it digs.
   await page.mouse.down();
-  await expect(message).toContainText('Carry: digging');
-  await expect(message).toHaveClass('ok');
+  await expect(overlay).toContainText(/gesture: grab \d+%/);
+  await page.waitForTimeout(1500);
+  await expect(overlay).toContainText('holds  sand 0.0 L  water 0.0 L');
   await page.mouse.up();
-  // A water hand during the build: told to wait.
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await page.mouse.down();
-  await expect(message).toHaveText('The water team waits until the flood');
-  await expect(message).toHaveClass('wrong');
-  await page.mouse.up();
-  // In free play (a debug scene) a water hand's Fill away from the tap is told where to go.
-  await page.locator('#panel select[name="scene"]').selectOption('Dam: high');
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await expect(message).toHaveText('Fill works only at the blue tap past the top end');
-  await page.mouse.up();
-  expect(logged.some((l) => l.includes('ok: Carry: digging'))).toBe(true);
-  expect(logged).toContain('[tool] wrong: Fill works only at the blue tap past the top end');
 });
 
 test('a round starts from the start screen and the HUD shows its phase, time and score', async ({ page }) => {
@@ -134,22 +113,41 @@ test('a round starts from the start screen and the HUD shows its phase, time and
   const hud = page.locator('#hud');
   await expect(hud).toContainText(/BUILD 0:5\d · the sand team builds, the water team waits/);
   await expect(hud).toContainText('Round 1 (hard) · side A plays sand, side B water · score A 0 : 0 B');
-  await expect(hud).toContainText('You: sand hand 1 of 2 · Carry');
+  await expect(hud).toContainText('You: sand hand 1 of 2 · empty hand');
   await page.keyboard.press('Tab');
   await expect(hud).toContainText('You: sand hand 2 of 2');
   await page.keyboard.press('Tab');
-  await expect(hud).toContainText('You: water hand 1 of 2 · Fill');
+  await expect(hud).toContainText('You: water hand 1 of 2 · empty hand');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Start a round' })).toBeVisible();
 });
 
-test('Tab and the number keys still play after a click in the debug panel', async ({ page }) => {
+test('Tab still plays after a click in the debug panel', async ({ page }) => {
   await page.goto('/');
   await startRound(page);
   await page.getByLabel('Pour water', { exact: true }).check();
-  await page.getByLabel('Tools', { exact: true }).check();
+  await page.getByLabel('Hands', { exact: true }).check();
   await page.keyboard.press('Tab');
   await expect(page.locator('#hud')).toContainText('You: sand hand 2 of 2');
-  await page.keyboard.press('3');
-  await expect(page.locator('#hud')).toContainText('Trench');
+});
+
+test('the readout names the gesture: left grabs, right pours, Shift + left pats, and the right button opens no menu', async ({ page }) => {
+  await page.goto('/');
+  await startRound(page);
+  const overlay = page.locator('#overlay');
+  const box = (await page.locator('#view').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(overlay).toContainText('gesture: idle');
+  await page.mouse.down();
+  await expect(overlay).toContainText(/gesture: grab \d+%/);
+  await page.mouse.up();
+  await page.mouse.down({ button: 'right' });
+  await expect(overlay).toContainText(/gesture: pour \d+%/);
+  await page.mouse.up({ button: 'right' });
+  await page.keyboard.down('Shift');
+  await page.mouse.down();
+  await expect(overlay).toContainText(/gesture: pat \d+% to \d\.\d\d m/);
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(overlay).toContainText('gesture: idle');
 });

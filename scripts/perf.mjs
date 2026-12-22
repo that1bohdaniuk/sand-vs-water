@@ -43,22 +43,33 @@ try {
     scenes['Dam high, breaking'] = dam('high');
     // Water soaks in slowly here, so a 50 L/s stream from the top runs over the sand to the far end.
     scenes['Sandbox normal, stream reaching the far end'] = { ...sandbox('normal'), inlet: { x0: 46, y0: 0, x1: 57, y1: 3, rate: 0.05 } };
-    // The same, with four hands using tools every step, each sweeping back and forth.
-    scenes['Sandbox normal, stream and four hands using tools'] = scenes['Sandbox normal, stream reaching the far end'];
-    warmup['Sandbox normal, stream and four hands using tools'] = 1800;
+    // The same, with four hands working every step, each sweeping back and forth: one carves, one
+    // draws (the two sand brushes that cover the most cells), one pats, and one water hand pushes.
+    const busiest = 'Sandbox normal, stream and four hands working';
+    scenes[busiest] = scenes['Sandbox normal, stream reaching the far end'];
+    warmup[busiest] = 1800;
     const handsAt = (name, step) => {
-      if (!name.includes('four hands')) return [];
-      const sweep = Math.sin(step / 40);
+      if (name !== busiest) return [];
+      const at = (s) => Math.sin(s / 40);
+      const stroke = (x, y, s) => ({ from: { x: x(s - 1), y: y(s - 1) }, to: { x: x(s), y: y(s) } });
+      const along = (from, to) => { const d = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / d, y: (to.y - from.y) / d }; };
+      const make = (team, kind, x, y, extra = {}) => {
+        const { from, to } = stroke(x, y, step);
+        return [team, { kind, strength: 1, from, to, dir: along(from, to), ...extra }];
+      };
       return [
-        ['carry', { x: 1.5 + sweep, y: 8 }, { x: Math.cos(step / 40) * 1.5, y: 0 }],
-        ['trench', { x: 2.6, y: 15 + 2 * sweep }, { x: 0, y: Math.cos(step / 40) * 3 }],
-        ['push', { x: 3.5 + sweep, y: 22 }, { x: 2, y: 1 }],
-        ['scoop', { x: 2.6, y: 26 + sweep }, { x: 0, y: 0 }],
+        make('sand', 'carve', (s) => 2.6 + 1.5 * at(s), () => 8),
+        make('sand', 'draw', () => 5.2, (s) => 15 + 2 * at(s)),
+        make('sand', 'pat', (s) => 7.8 + at(s), () => 20, { targetHeight: 0.3 }),
+        make('water', 'shove', (s) => 5.2 + at(s), () => 26),
       ];
     };
-    let toolStep = 0;
+    let handStep = 0;
     const step = (sim, name, timing) => {
-      handsAt(name, toolStep++).forEach(([tool, at, dir], k) => sim.applyTool(k, tool, at, dir, true));
+      const hands = handsAt(name, handStep++);
+      // Full balls, kept full: the carving hand's spoil goes onto its banks, the drawing hand never runs out.
+      if (hands.length) [0, 1].forEach((k) => sim.setLoad(k, { sand: 0.03, sandWater: 0, water: 0 }));
+      hands.forEach(([team, action], k) => sim.apply(k, team, action));
       sim.step(timing);
     };
     const out = {};

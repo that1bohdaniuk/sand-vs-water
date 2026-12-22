@@ -1,13 +1,27 @@
-import type { Hand } from '../game/hand';
+import { ghostSegments, type Ball, type GhostShape } from '../game/feel';
+import type { Hand, Vec2 } from '../game/hand';
 import { gameplay, params } from '../sim/params';
-import { toolRadius } from '../sim/tools';
 import type { Simulator } from '../sim/simulator';
 import { camera, visibleStretch } from './camera';
 import code from './surface.wgsl?raw';
 
 /** Most hands drawn (surface.wgsl's View.hands). */
 const maxHands = 4;
-const viewBytes = 144;
+const viewBytes = 688;
+/** Hands' balls, the grains each trickles while pouring, then balls in flight (surface.wgsl's ballVertex). */
+const ballInstances = maxHands + maxHands * 12 + maxHands;
+
+/** A thrown ball on its way: from and to (metres), how far along (0 to 1), and how it looks. */
+export type FlyingBall = { from: Vec2; landing: Vec2; progress: number; ball: Ball };
+
+/**
+ * What the hands show besides their rings: each hand's ball, the ghost ridge, balls in flight,
+ * and the time (seconds) for the trickle.
+ */
+export type Feel = { balls: Ball[]; ghost: GhostShape | null; flights: FlyingBall[]; time: number };
+
+/** How high a thrown ball's arc rises above the ground at its middle, metres. */
+export const arcHeight = (distance: number) => 0.2 + 0.25 * distance;
 
 /** Sizes the minimap's canvas to the whole strip and the tap zone, true to scale. */
 function sizeMinimap(minimap: HTMLCanvasElement, width: number, height: number) {
@@ -48,7 +62,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
 
   const uniforms = device.createBuffer({ size: viewBytes, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   /** The camera has moved and hands come and go, so the view is written every frame. */
-  const writeView = (hands: Hand[], selected: number) => {
+  const writeView = (hands: Hand[], selected: number, feel: Feel) => {
     const data = new ArrayBuffer(viewBytes);
     new Float32Array(data, 0, 8).set([...camera.eye, camera.sin, camera.cos, camera.tan, camera.near, camera.far]);
     new Uint32Array(data, 32, 2).set([width, height]);
@@ -58,9 +72,26 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     const { top, bottom, left, right } = visibleStretch();
     new Float32Array(data, 56, 5).set([gameplay.tapZone, top, bottom, left, right]);
     // Team: 0 sand, 1 water, plus 2 for the hand the player controls.
-    shown.forEach((h, k) => new Float32Array(data, 80 + 16 * k, 4).set([
-      h.pos.x, h.pos.y, (h.team === 'water' ? 1 : 0) + (k === selected ? 2 : 0), toolRadius(h.tool) * params.cellSize,
-    ]));
+    shown.forEach((h, k) => {
+      new Float32Array(data, 80 + 16 * k, 4).set([h.pos.x, h.pos.y, (h.team === 'water' ? 1 : 0) + (k === selected ? 2 : 0), gameplay.armReach]);
+      new Float32Array(data, 144 + 16 * k, 4).set([h.tip.x, h.tip.y, gameplay.brushRadius * params.cellSize, 0]);
+      const b = feel.balls[k];
+      if (b) new Float32Array(data, 208 + 16 * k, 4).set([b.radius, b.sandShare, b.wetness, b.pouring + (b.full ? 2 : 0)]);
+    });
+    const ghost = feel.ghost?.segments.slice(-ghostSegments) ?? [];
+    const flights = feel.flights.slice(0, maxHands);
+    new Float32Array(data, 272, 4).set([feel.time, ghost.length, feel.ghost?.halfWidth ?? 1, flights.length]);
+    ghost.forEach(([a, b], k) => new Float32Array(data, 288 + 16 * k, 4).set([a.x, a.y, b.x, b.y]));
+    new Float32Array(data, 544, 1)[0] = feel.ghost?.water ? 1 : 0;
+    flights.forEach((f, k) => {
+      const t = Math.min(1, Math.max(0, f.progress));
+      const distance = Math.hypot(f.landing.x - f.from.x, f.landing.y - f.from.y);
+      new Float32Array(data, 560 + 16 * k, 4).set([
+        f.from.x + (f.landing.x - f.from.x) * t, f.from.y + (f.landing.y - f.from.y) * t,
+        4 * arcHeight(distance) * t * (1 - t), f.ball.radius,
+      ]);
+      new Float32Array(data, 624 + 16 * k, 2).set([f.ball.sandShare, f.ball.wetness]);
+    });
     device.queue.writeBuffer(uniforms, 0, data);
   };
 
@@ -76,7 +107,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
   });
   const module = device.createShaderModule({ code });
   // The hand markers draw over everything and leave depth alone; the minimap has no depth at all.
-  const pipeline = (name: 'ground' | 'sand' | 'water' | 'marker' | 'map' | 'tap', blend?: GPUBlendState, depth: 'test' | 'over' | 'none' = 'test') => device.createRenderPipeline({
+  const pipeline = (name: 'ground' | 'sand' | 'water' | 'marker' | 'map' | 'tap' | 'ball', blend?: GPUBlendState, depth: 'test' | 'over' | 'none' = 'test') => device.createRenderPipeline({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: { module, entryPoint: `${name}Vertex` },
     fragment: { module, entryPoint: `${name}Fragment`, targets: [{ format, blend }] },
@@ -90,8 +121,12 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
   });
-  const markerPipeline = pipeline('marker', undefined, 'over');
+  const markerPipeline = pipeline('marker', {
+    color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
+    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+  }, 'over');
   const tapPipeline = pipeline('tap');
+  const ballPipeline = pipeline('ball');
   const mapPipeline = pipeline('map', undefined, 'none');
   // The simulator alternates between two buffers per field, so there are two bind groups to choose from.
   const groups = new Map<string, GPUBindGroup>();
@@ -104,9 +139,10 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     return groups.get(key)!;
   };
 
+  const still: Feel = { balls: [], ghost: null, flights: [], time: 0 };
   /** Draws a frame; `selected` is the hand the player controls. */
-  return (hands: Hand[], selected: number, timestampWrites?: GPURenderPassTimestampWrites) => {
-    writeView(hands, selected);
+  return (hands: Hand[], selected: number, timestampWrites?: GPURenderPassTimestampWrites, feel: Feel = still) => {
+    writeView(hands, selected, feel);
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({
       colorAttachments: [{
@@ -127,7 +163,12 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     pass.setPipeline(tapPipeline);
     pass.draw(6);
     pass.setPipeline(markerPipeline);
-    pass.draw(6, Math.min(hands.length, maxHands));
+    // Each hand's fingertip ring, then its reach ring.
+    const shown = Math.min(hands.length, maxHands);
+    if (shown > 0) pass.draw(6, 2 * shown);
+    // The balls sit above the ground and hide behind ridges, so they test depth like the ground.
+    pass.setPipeline(ballPipeline);
+    pass.draw(6, ballInstances);
     pass.end();
     if (mapContext) {
       const mapPass = encoder.beginRenderPass({

@@ -102,44 +102,61 @@ export const gameplay = {
    * The basin at the top end: a sand rim across the strip `basinLength` from the top edge,
    * `rimHeight` above the bed, holding a lake that starts `basinFreeboard` below the rim's crest.
    * A source pours `sourceRate` litres per second into it all round, so left alone it spills.
+   * Through the flood it rises steadily to `sourceRateEnd` at the end, so pressure builds.
    */
   basinLength: 2.5,
   rimHeight: 0.2,
   basinFreeboard: 0.05,
   sourceRate: 20,
+  sourceRateEnd: 40,
   /** Top speed of a hand, m/s: a running 10-12 year old. */
   handMaxSpeed: 4.5,
   /** How fast a hand speeds up or slows down, m/s². */
   handAcceleration: 15,
+  /** How far the fingertip reaches from the hand's body, metres. Within it the tip is the pointer. */
+  armReach: 0.6,
+  /** Seconds of holding a button for the flow to ramp from 10% to full. */
+  flowRampTime: 1,
+  /** Speed of the smoothed stroke above which a held button drags (carve, draw), m/s. */
+  dragSpeed: 0.2,
+  /** Length of the "lazy mouse" string that smooths strokes, metres. */
+  strokeSmoothing: 0.15,
+  /** A release throws if the pointer moved faster than `flickSpeed` m/s over the last `flickWindow` s. */
+  flickSpeed: 3,
+  flickWindow: 0.1,
   /** How far beyond the top edge a hand can go, metres: the tap is there. */
   tapZone: 1,
-  /** Radius of the area a hand's tool works on, in cells. */
-  toolRadius: 6,
-  /** Radius Carry digs and drops in, cells: a handful, so it makes a pit and a pile you can see. */
-  carryRadius: 5,
+  /** Radius of a hand's brush, cells, and where its soft edge starts (share of the radius). */
+  brushRadius: 6,
+  brushFalloff: 0.4,
   /** The round: sand builds, then water floods; water wins with this many litres past the far end. */
   buildTime: 60,
   floodTime: 180,
   winLiters: 50,
   /** Seconds the result shows before the teams swap and the next round starts. */
   resultTime: 6,
-  /** Seconds of Push each hand gets per round: it can breach big dams, so it is rationed. */
-  pushTime: 5,
-  /** Sand a hand can carry, litres, and how fast Carry digs and drops it, litres per second. */
+  /** Sand a hand holds, litres, and how fast it grabs, pours and carves sand at full strength, L/s. */
   sandCarry: 30,
-  digRate: 30,
-  /** Water a water hand can carry, litres, and how fast it fills, scoops and wets, litres per second. */
+  sandRate: 30,
+  /** Water a water hand holds, and the sand team's hand, litres; how fast hands take and pour water, L/s. */
   waterCarry: 50,
-  fillRate: 25,
-  /** Water the sand team's Wet tool scoops at a time, litres. */
-  wetScoop: 0.5,
-  /** Trench: how fast it digs, metres of depth per second, the channel's half width and each bank's width, cells. */
-  trenchRate: 0.2,
-  trenchHalfWidth: 1.5,
-  trenchBankWidth: 3,
-  /** Extra cohesion Pack gives a patch, Pa, and how long a press takes to give all of it, seconds. */
+  sandTeamWater: 5,
+  waterRate: 25,
+  /** Draw: width of the ridge it builds, cells. Carve: width of the bank on each side of the channel, cells. */
+  ridgeWidth: 8,
+  bankWidth: 3,
+  /** Pat: share of the gap to the target height closed per second at full strength. */
+  patRate: 4,
+  /** Extra cohesion pat gives the sand, Pa, and how long a press at full strength takes to give all of it, s. */
   packBonus: 3000,
   packTime: 0.5,
+  /** Throw: how far the ball lands at full strength, metres, and how long it flies, seconds (sets the water's speed). */
+  throwRange: 3,
+  throwFlight: 0.4,
+  /** The ghost ridge: metres between the points it keeps along a stroke (it keeps the last 16 segments). */
+  ghostSpacing: 0.15,
+  /** Loudness of the hands' sounds, 0 (off) to 1. M mutes and unmutes. */
+  soundVolume: 0.5,
   /**
    * Share of the view's height, at the top and at the bottom, where the pointer scrolls the camera.
    * In the middle rectangle between the two bands the camera stays still.

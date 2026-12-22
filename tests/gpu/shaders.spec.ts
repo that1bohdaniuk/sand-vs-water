@@ -20,21 +20,39 @@ test('every simulation shader compiles without errors or warnings', async ({ pag
   expect(messages).toEqual([]);
 });
 
-test('every tool shader compiles without errors or warnings', async ({ page }) => {
+test('the brush shader compiles without errors or warnings', async ({ page }) => {
   await page.goto('/');
   const messages = await page.evaluate(async () => {
     const { initGPU } = await import('/src/gpu/device.ts');
     const device = await initGPU();
     const load = async (name: string) => (await import(`/src/sim/shaders/${name}.wgsl?raw`)).default as string;
-    const prefix = [await load('common'), await load('plasticity'), await load('tool-common')].join('');
-    const sandCommon = await load('tool-sand-common');
-    const found: string[] = [];
-    for (const name of ['tool-carry', 'tool-trench', 'tool-pack', 'tool-velocity', 'tool-water']) {
-      const extra = name === 'tool-carry' || name === 'tool-trench' ? sandCommon : '';
-      const info = await device.createShaderModule({ code: prefix + extra + (await load(name)) }).getCompilationInfo();
-      for (const m of info.messages) found.push(`${name}:${m.lineNum}: ${m.type} ${m.message}`);
+    const code = (await load('common')) + (await load('plasticity')) + (await load('brush'));
+    const info = await device.createShaderModule({ code }).getCompilationInfo();
+    return info.messages.map((m) => `brush:${m.lineNum}: ${m.type} ${m.message}`);
+  });
+  expect(messages).toEqual([]);
+});
+
+test('the render shader compiles without errors or warnings, and its pipelines build', async ({ page }) => {
+  await page.goto('/');
+  const messages = await page.evaluate(async () => {
+    const { initGPU } = await import('/src/gpu/device.ts');
+    const device = await initGPU();
+    const code = (await import('/src/render/surface.wgsl?raw')).default as string;
+    const module = device.createShaderModule({ code });
+    const info = await module.getCompilationInfo();
+    const out = info.messages.map((m) => `surface:${m.lineNum}: ${m.type} ${m.message}`);
+    device.pushErrorScope('validation');
+    for (const name of ['ground', 'sand', 'water', 'marker', 'tap', 'ball', 'map']) {
+      device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module, entryPoint: `${name}Vertex` },
+        fragment: { module, entryPoint: `${name}Fragment`, targets: [{ format: 'bgra8unorm' }] },
+      });
     }
-    return found;
+    const error = await device.popErrorScope();
+    if (error) out.push(error.message);
+    return out;
   });
   expect(messages).toEqual([]);
 });

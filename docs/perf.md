@@ -214,3 +214,37 @@ macOS slows the GPU and the game drops to 30 fps, with the narrow strip too.
 | Sandbox normal, stream reaching the far end, idle tiles skipped | 1950 | 5.55 | 5.71 |
 | Sandbox normal, stream and four hands using tools, all tiles | 1950 | 5.56 | 5.54 |
 | Sandbox normal, stream and four hands using tools, idle tiles skipped | 1950 | 5.54 | 5.53 |
+
+## Soft brushes instead of tools, 2026-12-19
+
+Fluent controls Task 3: the nine tools are now one brush shader, and the busiest scene has four hands
+carving, drawing, patting and shoving. **Result: the brushes cost 0.07–0.11 ms per step, about what the
+tools cost. Every other scene measures within a few tenths of a millisecond of the run before.** The last
+scene, four hands with idle tiles skipped, came out at 9.0 ms. But every pass in it slowed by about the
+same factor, about 1.5 times its all-tiles twin with nearly the same tiles, including passes the brushes
+don't touch. Sasha had switched away from the Chrome window during that scene, so Chrome slowed it down. It
+is not the brushes. Leave the perf window in front for the whole run.
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Figure 4 piles, all tiles | 1950 | 5.52 | 5.98 |
+| Figure 4 piles, idle tiles skipped | 874 | 4.31 | 4.79 |
+| Slope, dry, all tiles | 1950 | 5.54 | 5.77 |
+| Slope, dry, idle tiles skipped | 0 | 3.82 | 4.02 |
+| Slope under sand and flowing water, all tiles | 1950 | 5.49 | 5.59 |
+| Slope under sand and flowing water, idle tiles skipped | 1076 | 4.46 | 4.98 |
+| Dam low, washing out, all tiles | 1950 | 5.72 | 5.94 |
+| Dam low, washing out, idle tiles skipped | 1092 | 4.48 | 4.91 |
+| Dam medium, collapsing, all tiles | 1950 | 5.46 | 5.84 |
+| Dam medium, collapsing, idle tiles skipped | 858 | 4.65 | 5.30 |
+| Dam high, breaking, all tiles | 1950 | 6.90 | 6.35 |
+| Dam high, breaking, idle tiles skipped | 851 | 4.65 | 4.93 |
+| Sandbox normal, stream reaching the far end, all tiles | 1950 | 5.56 | 5.72 |
+| Sandbox normal, stream reaching the far end, idle tiles skipped | 1924 | 6.25 | 5.57 |
+| Sandbox normal, stream and four hands working, all tiles | 1950 | 5.94 | 6.24 |
+| Sandbox normal, stream and four hands working, idle tiles skipped | 1924 | 10.02 | 8.97 |
+
+Per pass with four hands working, all tiles (GPU ms per step): split water 1.24, sand velocity 0.90,
+evolve deformation 0.86, project deformation 0.81, extrapolate boundary 0.58, sand height 0.57,
+friction 0.37, water velocity 0.30, water height 0.26, diffuse water 0.21, brushes 0.07, active tiles
+0.07, drain 0.01.

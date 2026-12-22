@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { Feedback } from '../../src/game/feedback';
 import { Hand } from '../../src/game/hand';
 import { advance, type Player } from '../../src/game/play';
 import { Round } from '../../src/game/round';
 import { gameplay } from '../../src/sim/params';
 import type { Simulator } from '../../src/sim/simulator';
-import type { ToolReport } from '../../src/sim/tools';
 
 const dt = 1 / 60;
 /** Runs the round for `seconds` with `litres` past the far end. */
@@ -70,21 +68,31 @@ describe('Round', () => {
   });
 });
 
-describe('tools during the build', () => {
-  it('a water hand holding its tool during the build does nothing', () => {
-    const used: boolean[] = [];
-    const sim = { applyTool: (_k: number, _t: string, _a: unknown, _d: unknown, held: boolean) => used.push(held), step: () => {} };
+describe('hands during the build', () => {
+  it('a water hand holding a button during the build does nothing', () => {
+    const used: string[] = [];
+    const sim = { apply: (_k: number, _team: string, action: { kind: string }) => used.push(action.kind), step: () => {} };
     const round = new Round();
     const water: Player = { hand: new Hand('water', { x: 2, y: -0.5 }), target: { x: 2, y: -0.5 }, held: true };
     const sand: Player = { hand: new Hand('sand', { x: 2, y: 5 }), target: { x: 2, y: 5 }, held: true };
     advance(sim as unknown as Simulator, [sand, water], 1, undefined, (team) => round.toolsActive(team));
-    expect(used).toEqual([true, false]);
+    expect(used).toEqual(['grab', 'idle']);
   });
+});
 
-  it('the message says the water team waits', () => {
-    const hand = new Hand('water', { x: 2, y: -0.5 });
-    const idle: ToolReport = { tool: 'fill', code: 'idle', amount: 0, okCount: 0, okTool: 'fill', okCode: 'idle', okAmount: 0 };
-    const m = new Feedback().update(0, hand, true, idle, { sand: 0, sandWater: 0, water: 0 }, false);
-    expect(m).toEqual({ text: 'The water team waits until the flood', ok: false });
+describe('the source through a round', () => {
+  it('pours 20 L/s through the build, then rises from 20 at the flood start to 30 at half time and 40 at the end', () => {
+    const round = new Round();
+    expect(round.sourceRate()).toBeCloseTo(20, 9);
+    play(round, 30);
+    expect(round.sourceRate()).toBeCloseTo(20, 9);
+    play(round, 30.01);
+    expect(round.phase).toBe('flood');
+    expect(round.sourceRate()).toBeCloseTo(20, 1);
+    play(round, 90);
+    expect(round.sourceRate()).toBeCloseTo(30, 1);
+    play(round, 89.9);
+    expect(round.phase).toBe('flood');
+    expect(round.sourceRate()).toBeCloseTo(40, 1);
   });
 });

@@ -1,5 +1,7 @@
-// Ground, sand and water as three height meshes with one vertex per cell, a marker under each
-// hand, and a minimap of the whole strip.
+// Ground, sand and water as three height meshes with one vertex per cell, markers for each hand
+// (a soft ring at arm's reach around its body, and a ring the size of its brush at its fingertip),
+// each hand's ball (a sphere of what it holds, trickling while it pours), thrown balls in flight,
+// a faint ghost of the ridge a pour will build, and a minimap of the whole strip.
 struct View {
   eye: vec3f,
   sinE: f32,
@@ -21,9 +23,30 @@ struct View {
   viewLeft: f32,
   viewRight: f32,
   _pad2: f32,
-  // Per hand: x and y in metres, team (0 sand, 1 water, plus 2 for the hand the player controls),
-  // and its tool's reach in metres.
+  // Per hand: the body's x and y in metres, team (0 sand, 1 water, plus 2 for the hand the player
+  // controls), and the arm's reach in metres.
   hands: array<vec4f, 4>,
+  // Per hand: the fingertip's x and y in metres, and its brush's radius in metres.
+  tips: array<vec4f, 4>,
+  // Per hand's ball: radius in metres (0 when empty), share of sand, wetness of that sand, and how
+  // strongly it pours (0 to 1) plus 2 when full.
+  balls: array<vec4f, 4>,
+  // Seconds since the page loaded, ghost segments, the ghost's half width in metres, balls in flight.
+  time: f32,
+  ghostCount: f32,
+  ghostHalfWidth: f32,
+  flightCount: f32,
+  // The ghost: segments along the ground (start x, y, end x, y in metres).
+  ghost: array<vec4f, 16>,
+  // 1 when the ghost is water, 0 for sand.
+  ghostWater: f32,
+  _pad4: f32,
+  _pad5: f32,
+  _pad6: f32,
+  // Balls in flight: x and y in metres, height above the ground under them, radius; and their
+  // share of sand and wetness.
+  flights: array<vec4f, 4>,
+  flightLooks: array<vec4f, 4>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -39,6 +62,8 @@ struct Out {
   @location(1) thickness: f32,
   // Share of the sand's height that is soaked with water, 0 to 1.
   @location(2) wetness: f32,
+  // Where on the sandbox, metres (for the ghost).
+  @location(3) place: vec2f,
 }
 
 fn cell(x: i32, y: i32) -> u32 {
@@ -73,6 +98,7 @@ fn vertex(index: u32, layer: u32) -> Out {
   var out: Out;
   out.position = vec4f(r.x / view.tanHalf, up / view.tanHalf,
     view.far / (view.far - view.near) * (forward - view.near), forward);
+  out.place = world.xz;
   out.normal = vec3f(surface(x - 1, y, layer) - surface(x + 1, y, layer), 2.0 * view.dx,
     surface(x, y - 1, layer) - surface(x, y + 1, layer));
   out.thickness = thickness;
@@ -88,21 +114,51 @@ fn light(normal: vec3f) -> f32 {
   return 0.35 + 0.75 * max(dot(normalize(normal), normalize(vec3f(-0.5, 0.8, 0.3))), 0.0);
 }
 
+const dryColour = vec3f(0.88, 0.76, 0.53);
+const wetColour = vec3f(0.5, 0.39, 0.25);
+const waterColour = vec3f(0.2, 0.5, 0.85);
+
+// How much of the ghost shows at a point: a soft, faint ridge across its width, 0 outside it.
+fn ghostAt(p: vec2f) -> f32 {
+  let n = u32(view.ghostCount);
+  if (n == 0u) { return 0.0; }
+  var d = 1e9;
+  for (var k = 0u; k < n; k++) {
+    let a = view.ghost[k].xy;
+    let b = view.ghost[k].zw;
+    let ab = b - a;
+    let t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
+    d = min(d, distance(p, a + t * ab));
+  }
+  let r = d / view.ghostHalfWidth;
+  if (r > 1.0) { return 0.0; }
+  // Brighter along the crest and at the outline, like a ridge seen through glass.
+  let outline = 1.0 - smoothstep(0.0, 0.08, abs(r - 0.94));
+  return 0.28 * (1.0 - r * r) + 0.35 * outline;
+}
+
+fn withGhost(colour: vec3f, p: vec2f) -> vec3f {
+  let g = ghostAt(p);
+  if (g <= 0.0) { return colour; }
+  let tint = select(vec3f(1.0, 0.93, 0.75), vec3f(0.7, 0.92, 1.0), view.ghostWater > 0.5);
+  return mix(colour, tint, g);
+}
+
 @fragment fn groundFragment(in: Out) -> @location(0) vec4f {
-  return vec4f(vec3f(0.42, 0.4, 0.36) * light(in.normal), 1.0);
+  return vec4f(withGhost(vec3f(0.42, 0.4, 0.36) * light(in.normal), in.place), 1.0);
 }
 
 @fragment fn sandFragment(in: Out) -> @location(0) vec4f {
   if (in.thickness < 0.0005) { discard; }
-  let colour = mix(vec3f(0.88, 0.76, 0.53), vec3f(0.5, 0.39, 0.25), in.wetness);
-  return vec4f(colour * light(in.normal), 1.0);
+  let colour = mix(dryColour, wetColour, in.wetness);
+  return vec4f(withGhost(colour * light(in.normal), in.place), 1.0);
 }
 
 @fragment fn waterFragment(in: Out) -> @location(0) vec4f {
   if (in.thickness < 0.001) { discard; }
   let deep = clamp(in.thickness * 4.0, 0.0, 1.0);
   let colour = mix(vec3f(0.35, 0.68, 0.82), vec3f(0.07, 0.28, 0.55), deep) * light(in.normal);
-  return vec4f(colour, mix(0.55, 0.88, deep));
+  return vec4f(withGhost(colour, in.place), mix(0.55, 0.88, deep));
 }
 
 fn teamColour(team: f32) -> vec3f {
@@ -121,9 +177,11 @@ fn surfaceAt(p: vec2f) -> f32 {
 
 struct Marker {
   @builtin(position) position: vec4f,
-  // Position relative to the hand, in marker radii.
+  // Position relative to the marker's centre, in marker radii.
   @location(0) local: vec2f,
   @location(1) @interpolate(flat) team: f32,
+  // 0: the fingertip's ring, 1: the reach ring around the body.
+  @location(2) @interpolate(flat) kind: u32,
 }
 
 fn clip(world: vec3f) -> vec4f {
@@ -133,26 +191,41 @@ fn clip(world: vec3f) -> vec4f {
   return vec4f(r.x / view.tanHalf, up / view.tanHalf, view.far / (view.far - view.near) * (forward - view.near), forward);
 }
 
-// A square lying on the surface under each hand (one instance per hand), drawn as a ring.
-@vertex fn markerVertex(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) -> Marker {
+// A square lying on the surface, drawn as a ring. Instances 0 to handCount - 1 are the fingertips,
+// the next handCount the reach rings around the bodies. Both lie flat at the surface height under
+// their centre and draw over everything, so they stay visible on slopes.
+@vertex fn markerVertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Marker {
   let corners = array(vec2f(-1, -1), vec2f(1, -1), vec2f(-1, 1), vec2f(-1, 1), vec2f(1, -1), vec2f(1, 1));
+  let kind = i / view.handCount;
+  let k = i % view.handCount;
   let hand = view.hands[k];
+  let tip = view.tips[k];
+  let centre = select(tip.xy, hand.xy, kind == 1u);
+  let radius = select(tip.z, hand.w, kind == 1u);
   let c = corners[v];
-  let at = hand.xy + c * hand.w;
+  let at = centre + c * radius;
   var out: Marker;
-  out.position = clip(vec3f(at.x, surfaceAt(hand.xy) + 0.02, at.y));
+  out.position = clip(vec3f(at.x, surfaceAt(centre) + 0.02, at.y));
   out.local = c;
   out.team = hand.z;
+  out.kind = kind;
   return out;
 }
 
 @fragment fn markerFragment(in: Marker) -> @location(0) vec4f {
   let d = length(in.local);
+  let mine = selected(in.team);
+  if (in.kind == 1u) {
+    // The reach ring: thin and faint, brighter for the hand you play, fading in and out softly.
+    let band = 1.0 - smoothstep(0.0, 0.035, abs(d - 0.965));
+    if (band <= 0.0) { discard; }
+    let colour = mix(teamColour(in.team), vec3f(1.0), 0.5);
+    return vec4f(colour, band * select(0.25, 0.55, mine));
+  }
   if (d > 1.0 || (d < 0.75 && d > 0.2)) { discard; }
   // A dark edge keeps the ring readable on sand and water alike. The hand you play has a white
   // edge; the others are dimmer.
   let edge = d > 0.92 || (d > 0.75 && d < 0.8);
-  let mine = selected(in.team);
   let colour = select(0.55 * teamColour(in.team), teamColour(in.team), mine);
   return vec4f(select(colour, select(vec3f(0.08), vec3f(1.0), mine), edge), 1.0);
 }
@@ -221,4 +294,110 @@ struct Map {
   // Diagonal stripes, so it reads as a place rather than as water.
   let stripe = fract((in.local.x + in.local.y) * 2.5) < 0.5;
   return vec4f(select(vec3f(0.16, 0.42, 0.72), vec3f(0.22, 0.52, 0.85), stripe), 1.0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Balls: spheres drawn as camera-facing squares. Instances 0-3 are the hands' balls at their
+// fingertips, the next 4 x 12 the grains or drops trickling from a pouring ball, the last 4 the
+// balls in flight.
+
+const trickle = 12u;
+
+// How high a ball floats over the ground under it, metres: higher while it pours, so its stream shows.
+fn ballLift(pour: f32) -> f32 {
+  return select(0.06, 0.2 + 0.25 * pour, pour > 0.0);
+}
+
+fn pourOf(b: vec4f) -> f32 {
+  return select(b.w, b.w - 2.0, b.w >= 2.0);
+}
+
+struct Ball {
+  @builtin(position) position: vec4f,
+  @location(0) local: vec2f,
+  // Share of sand, wetness, full (0 or 1), and 1 for a grain or drop (drawn flat, no rim).
+  @location(1) @interpolate(flat) look: vec4f,
+}
+
+fn hidden() -> Ball {
+  var out: Ball;
+  // Beyond the far plane: clipped.
+  out.position = vec4f(0.0, 0.0, 2.0, 1.0);
+  return out;
+}
+
+// Small repeatable randomness for the trickle.
+fn hash(n: u32) -> f32 {
+  var x = n * 747796405u + 2891336453u;
+  x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+  return f32((x >> 22u) ^ x) / 4294967295.0;
+}
+
+@vertex fn ballVertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Ball {
+  let corners = array(vec2f(-1, -1), vec2f(1, -1), vec2f(-1, 1), vec2f(-1, 1), vec2f(1, -1), vec2f(1, 1));
+  var centre: vec3f;
+  var radius: f32;
+  var look: vec4f;
+  let n = view.handCount;
+  if (i < 4u) {
+    if (i >= n || view.balls[i].x <= 0.0) { return hidden(); }
+    let b = view.balls[i];
+    let tip = view.tips[i].xy;
+    radius = b.x;
+    centre = vec3f(tip.x, surfaceAt(tip) + radius + ballLift(pourOf(b)), tip.y);
+    look = vec4f(b.y, b.z, select(0.0, 1.0, b.w >= 2.0), 0.0);
+  } else if (i < 4u + 4u * trickle) {
+    let k = (i - 4u) / trickle;
+    let j = (i - 4u) % trickle;
+    if (k >= n) { return hidden(); }
+    let b = view.balls[k];
+    let pour = pourOf(b);
+    // More grains the stronger the pour.
+    if (b.x <= 0.0 || pour <= 0.0 || f32(j) >= pour * f32(trickle)) { return hidden(); }
+    let tip = view.tips[k].xy;
+    let ground = surfaceAt(tip);
+    let top = ground + ballLift(pour);
+    let phase = fract(view.time * (2.0 + 1.0 * pour) + hash(j * 7u + k));
+    // The stream narrows as it falls, and widens with the pour.
+    let spread = (vec2f(hash(j * 13u + 1u), hash(j * 29u + 2u)) - 0.5) * b.x * (0.3 + 0.4 * pour) * (1.0 - 0.5 * phase);
+    centre = vec3f(tip.x + spread.x, mix(top, ground, phase * phase), tip.y + spread.y);
+    radius = 0.022 + 0.014 * pour;
+    look = vec4f(b.y, b.z, 0.0, 1.0);
+  } else {
+    let f = i - 4u - 4u * trickle;
+    if (f >= u32(view.flightCount)) { return hidden(); }
+    let flight = view.flights[f];
+    radius = flight.w;
+    centre = vec3f(flight.x, surfaceAt(flight.xy) + radius + 0.06 + flight.z, flight.y);
+    look = vec4f(view.flightLooks[f].x, view.flightLooks[f].y, 0.0, 0.0);
+  }
+  // The square faces the camera: across is x, up is the camera's up.
+  let up = vec3f(0.0, view.cosE, -view.sinE);
+  let c = corners[v];
+  var out: Ball;
+  out.position = clip(centre + (vec3f(c.x, 0.0, 0.0) + c.y * up) * radius);
+  out.local = c;
+  out.look = look;
+  return out;
+}
+
+@fragment fn ballFragment(in: Ball) -> @location(0) vec4f {
+  let d2 = dot(in.local, in.local);
+  if (d2 > 1.0) { discard; }
+  let sandColour = mix(dryColour, wetColour, in.look.y);
+  let colour = mix(waterColour, sandColour, in.look.x);
+  if (in.look.w > 0.5) { return vec4f(colour * 0.95, 1.0); }
+  // A sphere's normal: across, up, and towards the camera.
+  let toward = sqrt(1.0 - d2);
+  let up = vec3f(0.0, view.cosE, -view.sinE);
+  let back = vec3f(0.0, view.sinE, view.cosE);
+  let normal = in.local.x * vec3f(1.0, 0.0, 0.0) + in.local.y * up + toward * back;
+  var shaded = colour * light(normal);
+  // A glint, stronger on water.
+  shaded += vec3f(1.0) * pow(max(toward, 0.0), 24.0) * mix(0.5, 0.15, in.look.x);
+  // A full ball wears a bright rim.
+  if (in.look.z > 0.5 && d2 > 0.72) { shaded = vec3f(1.0, 0.97, 0.85); }
+  // A dark outline keeps it readable over sand of the same colour.
+  if (d2 > 0.9 && in.look.z < 0.5) { shaded *= 0.45; }
+  return vec4f(shaded, 1.0);
 }

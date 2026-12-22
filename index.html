@@ -19,12 +19,7 @@
       #panel legend { float: left; margin-right: 4px; }
       #panel > label { display: grid; grid-template-columns: 1fr auto; align-items: center; }
       #panel input[type=range] { grid-column: 1 / -1; width: 100%; }
-      /* What the hand's tool just did: green when it works, orange when it can't. */
-      #tool-message { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); padding: 6px 14px; border-radius: 6px; font-size: 16px; background: #000c; pointer-events: none; }
-      #tool-message:empty { display: none; }
-      #tool-message.ok { color: #8fe388; }
-      #tool-message.wrong { color: #ffb259; }
-      /* The round: phase and time, litres through, score, and the hand you play. */
+      /* The round: phase and time, litres through, score, and the hand you play and its ball. */
       #hud { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 14px; border-radius: 6px; background: #000b; white-space: pre; text-align: center; font-size: 14px; pointer-events: none; }
       #hud.build { border-top: 3px solid #ffb259; }
       #hud.flood { border-top: 3px solid #5ac8fa; }
@@ -45,13 +40,12 @@
       <canvas id="view" width="1024" height="1024"></canvas>
     </div>
     <pre id="overlay"></pre>
-    <div id="tool-message" role="status"></div>
     <pre id="hud"></pre>
     <div id="start" role="dialog" aria-label="Start a round">
       <h1>Sand vs Water</h1>
       <div>Sand team: 60 s to build, then hold the water back for 180 s.</div>
       <div>Water team: fill at the blue tap and get 50 L past the far end.</div>
-      <div>Mouse: move the hand · hold the button: use the tool · 1-5 or wheel: tools · Tab: next hand · Esc: this screen</div>
+      <div>Mouse: move the hand · left: grab, drag to carve · right: pour, drag to draw a ridge · Shift+left: pat · Shift+right: shove · flick and let go: throw · Tab: next hand · M: sound · Esc: this screen</div>
       <div>The slope sets the difficulty:</div>
       <div class="difficulties"></div>
     </div>
