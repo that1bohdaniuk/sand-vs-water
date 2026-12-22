@@ -330,3 +330,41 @@ High, 208 x 1200 cells:
 | Sandbox normal, stream and four hands working, idle tiles skipped | 3794 | 3.57 | 2.94 |
 | Sandbox normal, stream, four hands and four shovels, all tiles | 3900 | 3.76 | 3.49 |
 | Sandbox normal, stream, four hands and four shovels, idle tiles skipped | 3791 | 3.57 | 2.84 |
+
+## Sluice, 2026-12-23
+
+Same PC as above (RTX 4070 Ti), with a new scene: the game's sandbox measured while the wave from a full chamber
+runs out. **Result: 1.1 ms per step at standard and 5.0 ms at high; the slowest scene takes 5.1 ms, inside
+the 8 ms budget.** Scenes without a sluice also measured about 1 ms slower at high than in the section above.
+Other programs were using the GPU during this run (45% busy with no tests running), which is the likely
+cause, but it was not measured again on a quiet PC.
+
+Standard, 104 x 600 cells:
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Dam low, washing out, all tiles | 975 | 1.09 | 0.63 |
+| Dam low, washing out, idle tiles skipped | 546 | 1.02 | 0.41 |
+| Sandbox normal, stream reaching the far end, all tiles | 975 | 1.06 | 0.64 |
+| Sandbox normal, stream reaching the far end, idle tiles skipped | 962 | 1.08 | 0.77 |
+| Sandbox normal, stream and four hands working, all tiles | 975 | 1.07 | 0.76 |
+| Sandbox normal, stream and four hands working, idle tiles skipped | 962 | 1.17 | 0.71 |
+| Sandbox normal, stream, four hands and four shovels, all tiles | 975 | 1.25 | 0.67 |
+| Sandbox normal, stream, four hands and four shovels, idle tiles skipped | 962 | 1.26 | 0.74 |
+| Sandbox normal, sluice just opened, all tiles | 975 | 1.11 | 0.64 |
+| Sandbox normal, sluice just opened, idle tiles skipped | 975 | 1.09 | 0.56 |
+
+High, 208 x 1200 cells:
+
+| Scene | Tiles simulated | Wall ms/step | GPU ms/step |
+| --- | --- | --- | --- |
+| Dam low, washing out, all tiles | 3900 | 4.82 | 4.01 |
+| Dam low, washing out, idle tiles skipped | 2158 | 3.48 | 2.63 |
+| Sandbox normal, stream reaching the far end, all tiles | 3900 | 4.89 | 4.43 |
+| Sandbox normal, stream reaching the far end, idle tiles skipped | 3796 | 5.12 | 4.65 |
+| Sandbox normal, stream and four hands working, all tiles | 3900 | 4.79 | 4.85 |
+| Sandbox normal, stream and four hands working, idle tiles skipped | 3794 | 4.80 | 4.05 |
+| Sandbox normal, stream, four hands and four shovels, all tiles | 3900 | 4.74 | 4.26 |
+| Sandbox normal, stream, four hands and four shovels, idle tiles skipped | 3791 | 4.81 | 4.52 |
+| Sandbox normal, sluice just opened, all tiles | 3900 | 4.76 | 4.43 |
+| Sandbox normal, sluice just opened, idle tiles skipped | 3796 | 4.95 | 4.39 |

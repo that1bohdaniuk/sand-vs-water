@@ -82,6 +82,11 @@ async function measure(quality) {
   const shovelled = 'Sandbox normal, stream, four hands and four shovels';
   scenes[shovelled] = scenes[busiest];
   warmup[shovelled] = 1800;
+  // The game's own sandbox with a full chamber, measured from half a second after its gate opens.
+  const sluiced = 'Sandbox normal, sluice just opened';
+  const { sluice, ...game } = sandbox('normal');
+  scenes[sluiced] = { ...game, sluice, inlet: { ...game.inlet, rate: 0.05 }, water: (x, y) => (y * params.cellSize < sluice.y ? 0.3 : game.water(x, y)) };
+  warmup[sluiced] = 30;
   const handsAt = (name, step) => {
     if (name !== busiest && name !== shovelled) return [];
     const at = (s) => Math.sin(s / 40);
@@ -112,6 +117,7 @@ async function measure(quality) {
     Object.assign(params, defaults, { skipIdleTiles: skip });
     const sim = new Simulator(device);
     sim.load(scene);
+    if (name === sluiced) sim.openGate();
     if (name === shovelled) {
       [6, 11, 17, 23].forEach((y, id) => sim.setBarrier(id, { x: 0.5 * strip.width - 0.25, y: y - 0.1 }, { x: 0.5 * strip.width + 0.25, y: y + 0.1 }, 0.8));
     }
