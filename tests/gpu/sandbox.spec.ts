@@ -243,7 +243,7 @@ test('the sandbox starts with a full basin behind a sand rim at the top end', as
     const { gameplay } = await import('/src/sim/params.ts');
     const sim = makeSim(sandbox('normal'));
     const [H, hs, hw, hm] = await Promise.all(['H', 'hs', 'hw', 'hwMixed'].map((f) => sim.readField(f)));
-    const rimRow = Math.round(gameplay.basinLength / params.cellSize);
+    const rimRow = Math.round((gameplay.chamberLength + gameplay.basinLength) / params.cellSize);
     const x = nx >> 1;
     let rim = 0, below = 0, crest = 0;
     for (let y = rimRow - 3 * scale; y <= rimRow + 3 * scale; y++) { rim = Math.max(rim, hs[y * nx + x] - gameplay.bedDepth); crest = Math.max(crest, H[y * nx + x] + hs[y * nx + x]); }
@@ -281,7 +281,7 @@ test('left alone, the basin holds through the build and spills over in the first
     const { gameplay } = await import('/src/sim/params.ts');
     const { sourceRate } = await import('/src/game/targets.ts');
     const sim = makeSim(sandbox('normal', { targets: false }));
-    const rimRow = Math.round(gameplay.basinLength / params.cellSize);
+    const rimRow = Math.round((gameplay.chamberLength + gameplay.basinLength) / params.cellSize);
     // Surface water that got past the rim, litres.
     const past = async () => {
       const hw = await sim.readField('hw');

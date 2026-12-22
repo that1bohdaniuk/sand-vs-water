@@ -9,6 +9,8 @@ export type TargetSample = {
   wellLiters: number;
   /** Mean depth of the water standing on the house, metres. */
   houseDepth: number;
+  /** Mean depth of the water in the sluice's chamber, metres. */
+  chamberDepth?: number;
 };
 
 /** A target: `damage` runs from 0 (whole) to 1, where it is ruined for the rest of the round. */

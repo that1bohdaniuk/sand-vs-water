@@ -164,7 +164,8 @@ const RECORDED: Record<string, Record<string, number>> = {
 
 const fingerprint = `
   const { sandbox } = await import('/src/scenes/sandbox.ts');
-  const scene = sandbox('normal');
+  // Without the sluice, which came later and moves the basin.
+  const scene = sandbox('normal', { sluice: false });
   const sim = makeSim({ ...scene, clay: undefined });
   sim.setInletRate(0.2);
   for (let k = 0; k < 900; k++) {

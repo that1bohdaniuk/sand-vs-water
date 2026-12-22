@@ -1,5 +1,6 @@
 import { gameplay } from '../sim/params';
 import type { Team } from './hand';
+import { Sluice } from './sluice';
 import { sourceRate, Targets, type TargetSample } from './targets';
 
 export type Phase = 'build' | 'flood' | 'result';
@@ -22,6 +23,9 @@ export class Round {
   sides: Record<Side, Team> = { A: 'sand', B: 'water' };
   score: Record<Side, number> = { A: 0, B: 0 };
   targets = new Targets();
+  readonly sluice = new Sluice();
+  /** Seconds into the flood when the sluice was opened, or null. */
+  sluiceOpenedAt: number | null = null;
 
   constructor(private readonly onNewRound?: (round: Round) => void) {}
 
@@ -39,6 +43,24 @@ export class Round {
   /** Litres per second the source pours now: the flood's waves, and nothing outside the flood. */
   sourceRate(): number {
     return this.floodTime === null ? 0 : sourceRate(this.floodTime);
+  }
+
+  /** Litres per second the sluice's spring adds to its chamber now. */
+  springRate(): number {
+    return this.phase === 'flood' ? gameplay.springRate : 0;
+  }
+
+  /** One step of someone working the sluice's gate, or nobody. True the moment it opens; it only does in the flood. */
+  workGate(held: boolean, dt: number): boolean {
+    if (this.sluice.state === 'open') return false;
+    if (!held || this.floodTime === null) {
+      this.sluice.release();
+      return false;
+    }
+    this.sluice.hold(dt);
+    if (this.sluice.progress < 1) return false;
+    this.sluiceOpenedAt = this.floodTime;
+    return true;
   }
 
   /** Advances the clock by `dt` seconds, with this measured on the targets. */
@@ -76,6 +98,8 @@ export class Round {
     this.phase = 'build';
     this.winner = undefined;
     this.targets = new Targets();
+    this.sluice.reset();
+    this.sluiceOpenedAt = null;
     this.timeLeft = gameplay.buildTime;
     this.onNewRound?.(this);
   }

@@ -5,11 +5,12 @@ import { initGPU, showError } from './gpu/device';
 import { ballOf, Ghost, soundLevels, type Ball } from './game/feel';
 import { Gesture, type Action } from './game/gesture';
 import { Hand, type Team } from './game/hand';
-import { phaseLine, rules, targetLine } from './game/hud';
+import { phaseLine, rules, sluiceLine, targetLine } from './game/hud';
 import { PanCamera } from './game/pan';
 import { advance, type Player } from './game/play';
 import { Round, type Side } from './game/round';
 import { Shovels, shovelCount } from './game/shovel';
+import { atGate } from './game/sluice';
 import { createSound } from './game/sound';
 import type { TargetSample } from './game/targets';
 import { stepsFor } from './loop';
@@ -73,7 +74,7 @@ async function main() {
     });
     // Fresh ones for a fresh sandbox. The old ones let go first, in case one was just being planted.
     shovels?.reset();
-    shovels = scene.targets && new Shovels(simulator, scene.targets);
+    shovels = scene.targets && new Shovels(simulator, scene.targets, scene.sluice?.y);
     lookAt(players[controlled].hand);
   };
   /** The camera jumps to a hand (when taking it over, or at the start of a round). */
@@ -156,6 +157,8 @@ async function main() {
   const thrown: (Ball | undefined)[] = [];
   let flyingLast = new Map<number, FlyingBall>();
   const empty: Load = { sand: 0, sandWater: 0, water: 0 };
+  /** When the sluice was last opened, for the pulse on the minimap. */
+  let gateOpened = 0;
   let frames = 0;
   let last = performance.now();
   let pending = 0;
@@ -199,9 +202,19 @@ async function main() {
       if (shovels?.update(pushes, params.stepMs / 1000).length) sound.fall();
       if (player.action?.kind === 'throw') gestureShown.lastThrow = { at: now, action: player.action };
       players.forEach((p, k) => { if (p.action?.kind === 'throw') thrown[k] = ballOf(loads[k] ?? empty, p.hand.team); });
+      // Before the clock, which may start the next round.
+      const working = players.some((p) => scene.sluice && atGate(p.hand.team, p.action, scene.sluice.y));
+      if (playing && round!.workGate(working, params.stepMs / 1000)) {
+        simulator.openGate();
+        sound.gate();
+        gateOpened = now;
+      }
       if (playing) round!.update(params.stepMs / 1000, sample);
-      // The source pours in waves through the flood.
-      if (round) simulator.setInletRate(round.sourceRate() / 1000);
+      // The source pours in waves through the flood, and the sluice's spring runs.
+      if (round) {
+        simulator.setInletRate(round.sourceRate() / 1000);
+        simulator.setSpringRate(round.springRate() / 1000);
+      }
     }
     follow(view.x, view.y, surfaceAt(view.x, view.y));
 
@@ -228,12 +241,17 @@ async function main() {
     const shape = ghost.update(player.action, carried, hand.tip);
     players.forEach((p, k) => sound.play(k, soundLevels(allowed(p.hand.team) ? p.action : undefined, balls[k], p.hand.team)));
     if (shovels) sound.creak(Math.max(...shovels.list.map((s) => (s.state === 'planted' ? Math.abs(shovels!.strain(s.id)) : 0))));
+    const full = (sample.chamberDepth ?? 0) / gameplay.gateHeight;
+    const gate = scene.sluice && {
+      y: scene.sluice.y, base: scene.sluice.top - gameplay.gateHeight, height: gameplay.gateHeight, full: Math.min(1, full),
+      progress: round?.sluice.progress ?? 0, open: round?.sluice.state === 'open' ? (now - gateOpened) / 1000 : null,
+    };
     render(players.map((p) => p.hand), controlled, timer.writes('render'), {
-      balls, ghost: allowed(hand.team) ? shape : null, flights: [...flying.values()], time: now / 1000, targets: scene.targets, damage: round?.targets.states.map((t) => t.damage), shovels,
+      balls, ghost: allowed(hand.team) ? shape : null, flights: [...flying.values()], time: now / 1000, targets: scene.targets, damage: round?.targets.states.map((t) => t.damage), shovels, gate,
     });
 
     timer.collect();
-    showHud(hud, round, players, controlled, shovels?.heldBy(controlled) ? 'holding a shovel: drag with right to plant it' : describeBall(balls[controlled], carried, hand.team), difficulty);
+    showHud(hud, round, full, players, controlled, shovels?.heldBy(controlled) ? 'holding a shovel: drag with right to plant it' : describeBall(balls[controlled], carried, hand.team), difficulty);
     // Short lines, so the readout stays clear of the minimap.
     const status = [
       gpu,
@@ -272,8 +290,8 @@ function createStartScreen(start: (difficulty: Difficulty) => void): HTMLElement
   return screen;
 }
 
-/** The round at the top of the view: phase and wave, the targets, score, and the hand you play and what it holds. */
-function showHud(hud: HTMLElement, round: Round | null, players: Player[], controlled: number, holds: string, difficulty: Difficulty) {
+/** The round at the top of the view: phase and wave, the targets, the sluice (how full its chamber is, 0 to 1), score, and the hand you play and what it holds. */
+function showHud(hud: HTMLElement, round: Round | null, chamber: number, players: Player[], controlled: number, holds: string, difficulty: Difficulty) {
   const { hand } = players[controlled];
   const number = players.filter((p, k) => p.hand.team === hand.team && k <= controlled).length;
   const you = `You: ${hand.team} hand ${number} of ${handsPerSide} · ${holds}`;
@@ -281,7 +299,7 @@ function showHud(hud: HTMLElement, round: Round | null, players: Player[], contr
   if (!round) {
     lines.push('Free play: every hand works, no clock', you);
   } else {
-    lines.push(phaseLine(round), targetLine(round));
+    lines.push(phaseLine(round), targetLine(round), sluiceLine(round, chamber));
     lines.push(`Round ${round.number} (${difficulty}) · side A plays ${round.sides.A}, side B ${round.sides.B} · score A ${round.score.A} : ${round.score.B} B`);
     lines.push(you);
   }

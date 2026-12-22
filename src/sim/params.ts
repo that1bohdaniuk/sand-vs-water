@@ -145,7 +145,16 @@ export const gameplay = {
   dropNormal: 0.3,
   dropHard: 0.6,
   /**
-   * The basin at the top end: a sand rim across the strip `basinLength` from the top edge,
+   * The sluice's chamber: the top `chamberLength` metres of the strip, behind a gate that stands
+   * `gateHeight` metres above the bed. Through the flood a spring at its side adds `springRate`
+   * L/s. A water hand opens the gate by working it for `gateHoldTime` seconds.
+   */
+  chamberLength: 1,
+  gateHeight: 0.35,
+  springRate: 10,
+  gateHoldTime: 1,
+  /**
+   * The basin below the gate: a sand rim across the strip `basinLength` further down,
    * `rimHeight` above the bed, holding a lake that starts `basinFreeboard` below the rim's crest.
    * The flow suits the 5.2 m strip: a wider strip has a bigger lake and needs more.
    * Through the flood a source pours into it in waves (wave*Rate below), so left alone it spills.

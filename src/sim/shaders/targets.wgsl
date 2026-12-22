@@ -8,6 +8,8 @@ struct Targets {
   // The well's centre and radius, and the depth (m) from which a cell of the field counts as wet.
   well: vec3f,
   wetDepth: f32,
+  // The sluice's chamber, metres; empty without one.
+  chamber: vec4f,
 }
 
 @group(0) @binding(1) var<uniform> T: Targets;
@@ -17,6 +19,7 @@ struct Measured {
   well: vec2u,
   fieldWetShare: f32,
   houseDepth: f32,
+  chamberDepth: f32,
 }
 @group(0) @binding(3) var<storage, read_write> measured: Measured;
 
@@ -94,4 +97,7 @@ fn measureMain(@builtin(local_invocation_index) k: u32) {
   workgroupBarrier();
   sum(k, vec4f(over(k, T.house), 0.0));
   if (k == 0u) { measured.houseDepth = partial[0].z / max(partial[0].x, 1.0); }
+  workgroupBarrier();
+  sum(k, vec4f(over(k, T.chamber), 0.0));
+  if (k == 0u) { measured.chamberDepth = partial[0].z / max(partial[0].x, 1.0); }
 }

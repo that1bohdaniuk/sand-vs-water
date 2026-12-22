@@ -82,6 +82,8 @@ export type Inlet = { x0: number; y0: number; x1: number; y1: number; rate: numb
  * `targets`, water running into the well leaves too, and no hand can change the sand on a target.
  */
 export type Scene = {
+  /** The sluice: its gate stands across the strip `y` metres from the top, up to the elevation `top`, with a spring behind it. */
+  sluice?: { y: number; top: number; spring: Inlet };
   name: string;
   terrain?: (x: number, y: number) => number;
   sand?: (x: number, y: number) => number;
@@ -134,6 +136,9 @@ type Parity = Record<PairName, number>;
 const plates = 4;
 const plateFaces = 120;
 const plateBytes = 32 + 4 * plateFaces;
+
+/** The sluice gate's barrier id. */
+const gateBarrier = plates;
 
 /** common.wgsl's NO_BARRIER. */
 const noBarrier = -1000;
@@ -232,6 +237,9 @@ export class Simulator {
   private airborne: ({ team: Team; action: Action; landing: Vec2; steps: number; left: number } | undefined)[] = [];
   private phase = 0;
   private inlet?: Inlet;
+  private spring?: Inlet;
+  /** How far from the top the sluice's chamber reaches, metres; 0 without one. */
+  private chamber = 0;
   private drain = false;
   private targets?: TargetLayout;
 
@@ -335,8 +343,8 @@ export class Simulator {
       workgroups: [1, 1],
     }));
 
-    this.targetUniforms = uniform(48);
-    this.targetSampleBuffer = device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    this.targetUniforms = uniform(64);
+    this.targetSampleBuffer = device.createBuffer({ size: 24, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     const targetsModule = device.createShaderModule({ code: common + targetsCode });
     const targetPasses = (name: string, entryPoint: string) => {
       const p = device.createComputePipeline({ layout: 'auto', compute: { module: targetsModule, entryPoint } });
@@ -403,14 +411,17 @@ export class Simulator {
     this.phase = 0;
     if (applyParams) Object.assign(params, scene.params);
     this.inlet = scene.inlet;
+    this.spring = scene.sluice?.spring;
+    this.chamber = scene.sluice?.y ?? 0;
     this.drain = scene.drain ?? false;
     this.targets = scene.targets;
     const { queue } = this.device;
-    queue.writeBuffer(this.targetSampleBuffer, 0, new Uint32Array(4));
+    queue.writeBuffer(this.targetSampleBuffer, 0, new Uint32Array(6));
     if (this.targets) {
       const { field, well, house } = this.targets;
       queue.writeBuffer(this.targetUniforms, 0, new Float32Array([
         field.x0, field.y0, field.x1, field.y1, house.x0, house.y0, house.x1, house.y1, well.x, well.y, well.radius, gameplay.fieldDepth,
+        0, 0, this.chamber > 0 ? this.width * params.cellSize : 0, this.chamber,
       ]));
     }
     queue.writeBuffer(this.goal, 0, new Uint32Array(2));
@@ -423,6 +434,10 @@ export class Simulator {
     for (let i = 0; i < cells; i++) this.barrierData.set([noBarrier, noBarrier, ground[i], 0], 4 * i);
     this.uploadBarriers(0, height - 1);
     queue.writeBuffer(this.plateBuffer, 0, new Uint32Array((plates * plateBytes) / 4));
+    if (scene.sluice) {
+      const { y, top } = scene.sluice;
+      this.setBarrier(gateBarrier, { x: 0, y }, { x: width * params.cellSize, y }, top);
+    }
     queue.writeBuffer(this.current('hs'), 0, grid(scene.sand));
     queue.writeBuffer(this.current('hw'), 0, grid(scene.water));
     queue.writeBuffer(this.current('hwMixed'), 0, grid(scene.mixed));
@@ -450,6 +465,11 @@ export class Simulator {
   /** Takes barrier `id` away, if it stands. */
   clearBarrier(id: number): void {
     if (this.barriers.has(id)) this.replaceBarrier(id);
+  }
+
+  /** Opens the sluice's gate until the scene loads again. */
+  openGate(): void {
+    this.clearBarrier(gateBarrier);
   }
 
   private replaceBarrier(id: number, barrier?: Barrier): void {
@@ -577,8 +597,9 @@ export class Simulator {
 
   step(timing?: StepTiming): void {
     const { queue } = this.device;
-    if (this.inlet) {
-      const { x0, y0, x1, y1, rate } = this.inlet;
+    for (const inlet of [this.inlet, this.spring]) {
+      if (!inlet) continue;
+      const { x0, y0, x1, y1, rate } = inlet;
       this.pour(this.current('hw'), { x0, y0, x1, y1 }, (rate * params.stepMs) / 1000);
     }
     queue.writeBuffer(this.waterUniforms, 0, packUniforms(substepSeconds(), this.width, this.height));
@@ -616,6 +637,11 @@ export class Simulator {
     if (this.inlet) this.inlet = { ...this.inlet, rate };
   }
 
+  /** Sets how fast the sluice's spring runs, m³/s. */
+  setSpringRate(rate: number): void {
+    if (this.spring) this.spring = { ...this.spring, rate };
+  }
+
   /** Litres of water that have left through the open far edge since the scene loaded. Small and async. */
   get goalLiters(): Promise<number> {
     return this.readBuffer(this.goal).then((data) => {
@@ -625,16 +651,16 @@ export class Simulator {
   }
 
   /**
-   * What is on the targets now (all zero without targets). One small GPU pass and an async 16-byte
+   * What is on the targets now (all zero without targets). One small GPU pass and an async 24-byte
    * readback: ask about every 10 frames.
    */
   async targetSample(): Promise<TargetSample> {
-    if (!this.targets) return { fieldWetShare: 0, wellLiters: 0, houseDepth: 0 };
+    if (!this.targets) return { fieldWetShare: 0, wellLiters: 0, houseDepth: 0, chamberDepth: 0 };
     this.device.queue.writeBuffer(this.waterUniforms, 0, packUniforms(substepSeconds(), this.width, this.height));
     this.runAlone(this.measurePasses[this.phase]);
     const data = await this.readBuffer(this.targetSampleBuffer);
     const [low, high] = new Uint32Array(data.buffer);
-    return { fieldWetShare: data[2], wellLiters: (high * 2 ** 32 + low) / 1e6, houseDepth: data[3] };
+    return { fieldWetShare: data[2], wellLiters: (high * 2 ** 32 + low) / 1e6, houseDepth: data[3], chamberDepth: data[4] };
   }
 
   /**
@@ -716,6 +742,7 @@ export class Simulator {
       let landing = throwLanding(action.from, action.dir, action.strength, this.width, this.height);
       // Sand thrown at a target lands beside it: hands can't put sand on one.
       if (team === 'sand' && this.targets) landing = outsideTargets(landing, this.targets, sandMargin);
+      if (team === 'sand' && this.chamber > 0) landing.y = Math.max(landing.y, this.chamber + sandMargin);
       this.airborne[hand] = { team, action, landing, steps, left: steps };
     });
     this.pending = [];
@@ -755,7 +782,7 @@ export class Simulator {
       const { field, well, house } = this.targets;
       new Float32Array(data, 112, 12).set([field.x0, field.y0, field.x1, field.y1, house.x0, house.y0, house.x1, house.y1, well.x, well.y, well.radius, 0]);
     }
-    new Float32Array(data, 160, 1)[0] = g.clayPace;
+    new Float32Array(data, 156, 2).set([this.chamber, g.clayPace]);
     this.device.queue.writeBuffer(this.brushUniforms[slot], 0, data);
     for (const entry of run) {
       const pass = encoder.beginComputePass({ timestampWrites: perPass?.('brushes') });

@@ -72,7 +72,7 @@ async function measure(quality) {
   // It is 0.6 m wide, in the middle.
   const s = cellsPer5cm();
   const middle = params.gridWidth / 2;
-  scenes['Sandbox normal, stream reaching the far end'] = { ...sandbox('normal'), inlet: { x0: middle - 6 * s, y0: 0, x1: middle + 6 * s - 1, y1: 4 * s - 1, rate: 0.05 } };
+  scenes['Sandbox normal, stream reaching the far end'] = { ...sandbox('normal', { sluice: false }), inlet: { x0: middle - 6 * s, y0: 0, x1: middle + 6 * s - 1, y1: 4 * s - 1, rate: 0.05 } };
   // The same, with four hands working every step, each sweeping back and forth: one carves, one
   // draws (the two sand brushes that cover the most cells), one pats, and one water hand pushes.
   const busiest = 'Sandbox normal, stream and four hands working';

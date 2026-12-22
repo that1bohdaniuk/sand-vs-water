@@ -59,6 +59,10 @@ struct View {
   // it (signed), half its width and how far it stands up, metres.
   shovels: array<vec4f, 4>,
   shovelLooks: array<vec4f, 4>,
+  // The sluice's gate: metres from the top, the bed's elevation there, its height above it, how full
+  // the chamber is; how far a hand has worked it, seconds since it opened (-1 closed), 1 if there is one.
+  gate: vec4f,
+  gateLooks: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -336,6 +340,20 @@ struct Map {
     }
   }
   colour = withTargets(colour, at);
+  // The sluice's gate: a bar that turns blue from the left as the chamber fills, gone once open. When
+  // it opens, rings run out from it for everyone to see.
+  if (view.gateLooks.z > 0.0) {
+    let since = view.gateLooks.y;
+    let across = at.x / (f32(view.width) * view.dx);
+    if (since < 0.0 && abs(at.y - view.gate.x) < 0.12) {
+      colour = select(wood, vec3f(0.3, 0.85, 1.0), across < view.gate.w);
+    }
+    if (since >= 0.0 && since < 3.0) {
+      let d = distance(at, vec2f(0.5 * f32(view.width) * view.dx, view.gate.x));
+      let ring = abs(fract(since) * 5.0 - d);
+      colour = mix(colour, vec3f(1.0), (1.0 - smoothstep(0.1, 0.3, ring)) * (1.0 - since / 3.0));
+    }
+  }
   // Shovels: steel bars with a dark edge.
   for (var k = 0u; k < 4u; k++) {
     let s = view.shovels[k];
@@ -442,8 +460,53 @@ fn boxCorner(v: u32) -> Corner {
   out.normal = c.normal.x * way + c.normal.y * y + c.normal.z * z;
   // Near its limit the blade glows red.
   let danger = select(0.0, smoothstep(0.6, 1.0, abs(looks.y)), shovel.w == 2.0);
-  out.colour = select(mix(steel, vec3f(1.0, 0.25, 0.15), danger), vec3f(0.55, 0.35, 0.18), handle);
+  out.colour = select(mix(steel, vec3f(1.0, 0.25, 0.15), danger), wood, handle);
   return out;
+}
+
+const wood = vec3f(0.55, 0.35, 0.18);
+
+struct Plank {
+  @builtin(position) position: vec4f,
+  @location(0) normal: vec3f,
+  // Metres from the left, height as a share of the gate's, and 1 on the gate itself.
+  @location(1) at: vec3f,
+}
+
+// The sluice's gate (box 0), which sinks into the ground when it opens, between two posts.
+@vertex fn gateVertex(@builtin(vertex_index) v: u32) -> Plank {
+  var out: Plank;
+  if (view.gateLooks.z <= 0.0) {
+    out.position = vec4f(0.0, 0.0, 2.0, 1.0);
+    return out;
+  }
+  let width = f32(view.width) * view.dx;
+  let tall = view.gate.z;
+  let c = boxCorner(v % 36u);
+  var middle = vec3f(0.5 * width, 0.5 * tall - 0.05, view.gate.x);
+  var half = vec3f(0.5 * width, 0.5 * tall + 0.05, 0.03);
+  if (v >= 36u) {
+    middle = vec3f(select(0.06, width - 0.06, v >= 72u), 0.5 * tall + 0.05, view.gate.x);
+    half = vec3f(0.06, 0.5 * tall + 0.15, 0.06);
+  } else if (view.gateLooks.y >= 0.0) {
+    middle.y -= (tall + 0.15) * min(1.0, view.gateLooks.y / 0.4);
+  }
+  let p = middle + c.at * half;
+  out.position = clip(vec3f(p.x, p.y + view.gate.y, p.z));
+  out.normal = c.normal;
+  out.at = vec3f(p.x, p.y / tall, select(0.0, 1.0, v < 36u));
+  return out;
+}
+
+@fragment fn gateFragment(in: Plank) -> @location(0) vec4f {
+  var colour = 0.8 * wood;
+  if (in.at.z > 0.5) {
+    // Planks, blue up to the water behind them, brighter while a hand works the gate.
+    colour = select(wood, 0.6 * wood, fract(in.at.x / 0.26) < 0.06);
+    if (in.at.y < view.gate.w) { colour = mix(colour, vec3f(0.15, 0.55, 0.95), 0.75); }
+    colour = mix(colour, vec3f(1.0), 0.6 * view.gateLooks.x);
+  }
+  return vec4f(colour * (0.45 + 0.6 * light(in.normal)), 1.0);
 }
 
 @fragment fn shovelFragment(in: Tool) -> @location(0) vec4f {

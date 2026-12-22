@@ -118,11 +118,34 @@ export function createSound(hands: number) {
     splash(0.5, false);
   };
 
+  /** The sluice opening: a clang, then a deep roar that swells and dies away over three seconds. */
+  const gate = () => {
+    if (!context || !master || !noise) return;
+    note('square', 160, 55, 0.5, 0.35);
+    note('sine', 70, 32, 2.5, 0.9);
+    const now = context.currentTime;
+    const source = context.createBufferSource();
+    source.buffer = noise;
+    source.loop = true;
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(180, now);
+    filter.frequency.exponentialRampToValueAtTime(1100, now + 0.7);
+    filter.frequency.exponentialRampToValueAtTime(200, now + 3);
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(1.1, now + 0.5);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 3);
+    source.connect(filter).connect(gain).connect(master);
+    source.start(now);
+    source.stop(now + 3);
+  };
+
   /** M mutes and unmutes. */
   const toggleMute = () => {
     muted = !muted;
     return muted;
   };
 
-  return { start, play, splash, creak, fall, toggleMute };
+  return { start, play, splash, creak, fall, gate, toggleMute };
 }

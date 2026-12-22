@@ -63,7 +63,8 @@ export class Shovels {
   private was = new Map<number, { left: boolean; right: boolean }>();
   private planting = new Map<number, { at: Vec2; surface?: number; released: boolean }>();
 
-  constructor(private readonly world: ShovelWorld, private readonly targets?: TargetLayout) {
+  /** `chamber`: how far from the top the sluice's chamber reaches, metres; no shovel stands in it. */
+  constructor(private readonly world: ShovelWorld, private readonly targets?: TargetLayout, private readonly chamber = 0) {
     this.reset();
   }
 
@@ -196,10 +197,11 @@ export class Shovels {
     if (this.plant(mine.id, plan.at, mine.angle, plan.surface)) this.held.delete(hand);
   }
 
-  /** Whether a blade can stand there: over the sandbox, not on another planted one, not on a target. */
+  /** Whether a blade can stand there: over the sandbox, not on another planted one, not on a target or in the chamber. */
   private fits(id: number, pos: Vec2, angle: number): boolean {
     if (pos.x < 0 || pos.x > strip.width || pos.y < 0 || pos.y > strip.length) return false;
     const mine = plateEnds(pos, angle);
+    if (Math.min(mine[0].y, mine[1].y) < this.chamber) return false;
     for (const s of this.list) {
       if (s.id === id || s.state !== 'planted') continue;
       // End to end or crossing at the tips is fine; one's middle on the other is not.

@@ -26,6 +26,13 @@ export function targetLine(round: Round): string {
     .join(' · ');
 }
 
+/** The sluice: how full its chamber is (0 to 1) and how to open it, or that it is open. */
+export function sluiceLine(round: Round, full: number): string {
+  if (round.sluice.state === 'open') return 'Sluice OPEN';
+  if (round.phase === 'build') return 'Sluice empty · its spring starts with the flood';
+  return `Sluice ${Math.round(100 * Math.min(1, full))}% full · water team: hold Shift + right at the gate to open it, once`;
+}
+
 /** The rules in a few lines, for the start screen. */
 export function rules(): string[] {
   const g = gameplay;
@@ -34,5 +41,6 @@ export function rules(): string[] {
     `Water team: three waves come from the top. Steer them, and ruin ${g.ruinedToWin} of the 3 targets to win.`,
     'The two red patches are clay: slow to dig, but it holds water back far better than sand and never washes soft.',
     'Four shovels stand in the rack on the left, below the field. Left picks one up, dragging with right plants it. It stops sand and water, until the load tips it.',
+    'At the top a sluice fills through the flood. The water team can open its gate once: the later, the bigger the wave.',
   ];
 }

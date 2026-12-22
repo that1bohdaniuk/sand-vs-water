@@ -9,7 +9,9 @@ import code from './surface.wgsl?raw';
 
 /** Most hands drawn (surface.wgsl's View.hands). */
 const maxHands = 4;
-const viewBytes = 880;
+const viewBytes = 912;
+/** The sluice is three boxes: the gate and a post at each end (surface.wgsl's gateVertex). */
+const gateVertices = 108;
 /** A shovel is two boxes of 36 vertices, its blade and its handle (surface.wgsl's shovelVertex). */
 const shovelVertices = 72;
 /** Hands' balls, the grains each trickles while pouring, then balls in flight (surface.wgsl's ballVertex). */
@@ -20,10 +22,17 @@ export type FlyingBall = { from: Vec2; landing: Vec2; progress: number; ball: Ba
 
 /**
  * What the hands show besides their rings: each hand's ball, the ghost ridge, balls in flight,
- * the time (seconds) for the trickle, the shovels, and the targets with their damage (field, well, house; 1 is
+ * the time (seconds) for the trickle, the shovels, the sluice's gate, and the targets with their damage (field, well, house; 1 is
  * ruined).
  */
-export type Feel = { balls: Ball[]; ghost: GhostShape | null; flights: FlyingBall[]; time: number; targets?: TargetLayout; damage?: number[]; shovels?: Shovels };
+export type Feel = { balls: Ball[]; ghost: GhostShape | null; flights: FlyingBall[]; time: number; targets?: TargetLayout; damage?: number[]; shovels?: Shovels; gate?: Gate };
+
+/**
+ * The sluice's gate: where it stands (metres from the top), the bed's elevation there and how high it
+ * stands above it, how full the chamber is and how far a hand has worked it (0 to 1), and the seconds
+ * since it opened, or null while it is closed.
+ */
+export type Gate = { y: number; base: number; height: number; full: number; progress: number; open: number | null };
 
 /** How high a thrown ball's arc rises above the ground at its middle, metres. */
 export const arcHeight = (distance: number) => 0.2 + 0.25 * distance;
@@ -110,6 +119,10 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
       new Float32Array(data, 752 + 16 * k, 4).set(s ? [s.pos.x, s.pos.y, s.angle, ['rack', 'held', 'planted', 'fallen'].indexOf(s.state)] : [0, 0, 0, -1]);
       if (s) new Float32Array(data, 816 + 16 * k, 4).set([feel.shovels!.base(k), feel.shovels!.strain(k), gameplay.shovelWidth / 2, gameplay.shovelHeight]);
     }
+    if (feel.gate) {
+      const { y, base, height, full, progress, open } = feel.gate;
+      new Float32Array(data, 880, 8).set([y, base, height, full, progress, open ?? -1, 1, 0]);
+    }
     device.queue.writeBuffer(uniforms, 0, data);
   };
 
@@ -126,7 +139,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
   });
   const module = device.createShaderModule({ code });
   // The hand markers draw over everything and leave depth alone; the minimap has no depth at all.
-  const pipeline = (name: 'ground' | 'sand' | 'water' | 'marker' | 'map' | 'tap' | 'ball' | 'shovel', blend?: GPUBlendState, depth: 'test' | 'over' | 'none' = 'test') => device.createRenderPipeline({
+  const pipeline = (name: 'ground' | 'sand' | 'water' | 'marker' | 'map' | 'tap' | 'ball' | 'shovel' | 'gate', blend?: GPUBlendState, depth: 'test' | 'over' | 'none' = 'test') => device.createRenderPipeline({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: { module, entryPoint: `${name}Vertex` },
     fragment: { module, entryPoint: `${name}Fragment`, targets: [{ format, blend }] },
@@ -147,6 +160,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
   const tapPipeline = pipeline('tap');
   const ballPipeline = pipeline('ball');
   const shovelPipeline = pipeline('shovel');
+  const gatePipeline = pipeline('gate');
   const mapPipeline = pipeline('map', undefined, 'none');
   // The simulator alternates between two buffers per field, so there are two bind groups to choose from.
   const groups = new Map<string, GPUBindGroup>();
@@ -183,6 +197,8 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     // Before the water, which is see-through.
     pass.setPipeline(shovelPipeline);
     pass.draw(shovelVertices, shovelCount);
+    pass.setPipeline(gatePipeline);
+    pass.draw(gateVertices);
     pass.setPipeline(waterPipeline);
     pass.drawIndexed(indices.length);
     pass.setPipeline(tapPipeline);

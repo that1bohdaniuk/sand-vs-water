@@ -49,7 +49,7 @@ test('the sample gives the share of the field under 3 cm or more, and the mean d
     const sample = await sim.targetSample();
     return { sample, dry: await makeSim({ targets }).targetSample() };
   `);
-  expect(r.dry).toEqual({ fieldWetShare: 0, wellLiters: 0, houseDepth: 0 });
+  expect(r.dry).toEqual({ fieldWetShare: 0, wellLiters: 0, houseDepth: 0, chamberDepth: 0 });
   expect(r.sample.fieldWetShare).toBeCloseTo(0.25, 2);
   expect(r.sample.houseDepth).toBeCloseTo(0.04, 3);
   expect(r.sample.wellLiters).toBe(0);

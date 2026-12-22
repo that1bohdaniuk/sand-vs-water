@@ -27,11 +27,12 @@ function unevenness(x: number): number {
  * (y = 0, where the tap is) to the far row, which is open: water reaching it leaves the sandbox.
  * The difficulty sets how far the ground falls. The three targets lie along the way (targets.ts).
  *
- * At the top end a sand rim across the strip holds a basin of water, and a source pours into it
+ * At the top end is the sluice's chamber, empty behind its gate until its spring runs in the flood
+ * (gameplay.chamber*, gate*, spring*). Below it a sand rim across the strip holds a basin of water, and a source pours into it
  * through the flood (gameplay.basin*, rimHeight, wave*Rate): left alone it rises and spills, so the
  * sand team has to raise the rim or lead the water off, and the water team has water to work with.
- * The basin's floor starts soaked, as sand under standing water is. `basin: false` leaves it out, `targets: false` the
- * targets.
+ * The floors of both start soaked, as sand under standing water is. `basin: false` leaves both
+ * out, `sluice: false` the sluice (the basin then starts at the top edge), `targets: false` the targets.
  *
  * Two small patches of the bed are clay (gameplay.clay*).
  *
@@ -39,9 +40,11 @@ function unevenness(x: number): number {
  * runs over the wet sand instead of vanishing into it. Values are read from `gameplay` each time the
  * scene loads, so the debug panel's changes apply on Reset.
  */
-export function sandbox(difficulty: Difficulty, { basin = true, targets = true } = {}): Scene {
+export function sandbox(difficulty: Difficulty, { basin = true, targets = true, sluice = true } = {}): Scene {
   const terrain = (_x: number, y: number) => (drops[difficulty]() * (params.gridHeight - 1 - y)) / (params.gridHeight - 1);
-  const rimRow = () => Math.round(gameplay.basinLength / params.cellSize);
+  // The first row below the gate.
+  const gateRow = () => (basin && sluice ? Math.round(gameplay.chamberLength / params.cellSize) : 0);
+  const rimRow = () => gateRow() + Math.round(gameplay.basinLength / params.cellSize);
   const rim = (x: number, y: number) => {
     if (!basin) return 0;
     const fromCrest = Math.max(0, Math.abs(y + 0.5 - rimRow()) * params.cellSize - crestHalfWidth);
@@ -50,7 +53,7 @@ export function sandbox(difficulty: Difficulty, { basin = true, targets = true }
   const sand = (x: number, y: number) => gameplay.bedDepth + rim(x, y);
   // The lake's level: the lowest point of the rim's crest, less the freeboard.
   const lakeTop = () => terrain(0, rimRow()) + gameplay.bedDepth + gameplay.rimHeight * 0.96 - gameplay.basinFreeboard;
-  const water = (x: number, y: number) => (basin && y < rimRow() ? Math.max(0, lakeTop() - terrain(x, y) - sand(x, y)) : 0);
+  const water = (x: number, y: number) => (basin && y >= gateRow() && y < rimRow() ? Math.max(0, lakeTop() - terrain(x, y) - sand(x, y)) : 0);
   // Two patches of clay, as deep as the bed: one near the right side, one near the left.
   const clay = (x: number, y: number) => {
     const { claySize: size, clayFromSide: side, clayY1, clayY2 } = gameplay;
@@ -65,9 +68,18 @@ export function sandbox(difficulty: Difficulty, { basin = true, targets = true }
     sand,
     clay,
     water,
-    // φ = mixed / (mixed + sand), so mixed = sand · φ / (1 - φ). Under the lake the sand is full.
-    mixed: (x, y) => (water(x, y) > 0 ? sand(x, y) : (sand(x, y) * phi()) / (1 - phi())),
-    inlet: basin ? { x0: 0, y0: 0, x1: params.gridWidth - 1, y1: 4 * cellsPer5cm() - 1, rate: 0 } : undefined,
+    // φ = mixed / (mixed + sand), so mixed = sand · φ / (1 - φ). Under the lake and in the chamber the sand is full.
+    mixed: (x, y) => (water(x, y) > 0 || y < gateRow() ? sand(x, y) : (sand(x, y) * phi()) / (1 - phi())),
+    inlet: basin ? { x0: 0, y0: gateRow(), x1: params.gridWidth - 1, y1: gateRow() + 4 * cellsPer5cm() - 1, rate: 0 } : undefined,
+    get sluice() {
+      if (gateRow() === 0) return undefined;
+      return {
+        y: gateRow() * params.cellSize,
+        top: terrain(0, gateRow()) + gameplay.bedDepth + gameplay.gateHeight,
+        // The spring wells up in the chamber's left end.
+        spring: { x0: 2 * cellsPer5cm(), y0: 2 * cellsPer5cm(), x1: 8 * cellsPer5cm() - 1, y1: gateRow() - 2 * cellsPer5cm() - 1, rate: 0 },
+      };
+    },
     drain: true,
     get targets() { return targets ? targetLayout() : undefined; },
     params: { soakInstantly: false },

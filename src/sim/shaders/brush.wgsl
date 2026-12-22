@@ -154,10 +154,11 @@ fn weight(c: vec2i) -> f32 {
   return 1.0 - smoothstep(B.falloff * B.radius, B.radius, d);
 }
 
-// Whether a cell is on a target, where the sand is off limits.
+// Whether a cell is on a target or in the sluice's chamber (B.well.w metres from the top), where the
+// sand is off limits.
 fn onTarget(c: vec2i) -> bool {
   let p = (vec2f(c) + 0.5) * P.dx;
-  return (all(p > B.field.xy) && all(p < B.field.zw)) || (all(p > B.house.xy) && all(p < B.house.zw))
+  return p.y < B.well.w || (all(p > B.field.xy) && all(p < B.field.zw)) || (all(p > B.house.xy) && all(p < B.house.zw))
     || distance(p, B.well.xy) < B.well.z;
 }
 
