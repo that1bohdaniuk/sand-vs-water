@@ -26,11 +26,12 @@ export function targetLine(round: Round): string {
     .join(' · ');
 }
 
-/** The rules in two lines, for the start screen. */
+/** The rules in a few lines, for the start screen. */
 export function rules(): string[] {
   const g = gameplay;
   return [
     `Sand team: ${g.buildTime} s to build, then save the field, the well and the house for ${g.floodTime} s.`,
     `Water team: three waves come from the top. Steer them, and ruin ${g.ruinedToWin} of the 3 targets to win.`,
+    'The two red patches are clay: slow to dig, but it holds water back far better than sand and never washes soft.',
   ];
 }

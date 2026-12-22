@@ -1,4 +1,4 @@
-import { cellsPer5cm, gameplay, in5cmCells, params } from '../sim/params';
+import { cellsPer5cm, gameplay, in5cmCells, params, strip } from '../sim/params';
 import { targetLayout } from '../game/targets';
 import type { Scene } from '../sim/simulator';
 
@@ -33,6 +33,8 @@ function unevenness(x: number): number {
  * The basin's floor starts soaked, as sand under standing water is. `basin: false` leaves it out, `targets: false` the
  * targets.
  *
+ * Two small patches of the bed are clay (gameplay.clay*).
+ *
  * Water soaks into the sand at a limited rate instead of at once (params.soakInstantly), so water
  * runs over the wet sand instead of vanishing into it. Values are read from `gameplay` each time the
  * scene loads, so the debug panel's changes apply on Reset.
@@ -49,11 +51,19 @@ export function sandbox(difficulty: Difficulty, { basin = true, targets = true }
   // The lake's level: the lowest point of the rim's crest, less the freeboard.
   const lakeTop = () => terrain(0, rimRow()) + gameplay.bedDepth + gameplay.rimHeight * 0.96 - gameplay.basinFreeboard;
   const water = (x: number, y: number) => (basin && y < rimRow() ? Math.max(0, lakeTop() - terrain(x, y) - sand(x, y)) : 0);
+  // Two patches of clay, as deep as the bed: one near the right side, one near the left.
+  const clay = (x: number, y: number) => {
+    const { claySize: size, clayFromSide: side, clayY1, clayY2 } = gameplay;
+    const [px, py] = [(x + 0.5) * params.cellSize, (y + 0.5) * params.cellSize];
+    const patch = (left: number, middle: number) => px > left && px < left + size && Math.abs(py - middle) < size / 2;
+    return patch(strip.width - side - size, clayY1) || patch(side, clayY2) ? gameplay.bedDepth : 0;
+  };
   const phi = () => gameplay.startSaturation;
   return {
     name: `Sandbox: ${difficulty}`,
     terrain,
     sand,
+    clay,
     water,
     // φ = mixed / (mixed + sand), so mixed = sand · φ / (1 - φ). Under the lake the sand is full.
     mixed: (x, y) => (water(x, y) > 0 ? sand(x, y) : (sand(x, y) * phi()) / (1 - phi())),

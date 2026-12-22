@@ -1,30 +1,31 @@
 // Integrate sand height (paper §4.2.1, Eq. 7) and carry the deformation with it: h·θ and h·P are
 // advected with the same conservative upwind scheme (paper §4.2.2), then divided by the new height.
-// The Pack tool's extra cohesion travels with the sand the same way.
+// The extra cohesion from patting and the clay in the sand travel with it the same way.
 @group(0) @binding(1) var<storage, read> hs: array<f32>;
 @group(0) @binding(2) var<storage, read> vel: array<vec2f>;
 @group(0) @binding(3) var<storage, read> deform: array<vec4f>;
-@group(0) @binding(4) var<storage, read> pack: array<f32>;
+@group(0) @binding(4) var<storage, read> pack: array<vec2f>;
 @group(0) @binding(5) var<storage, read_write> hsOut: array<f32>;
 @group(0) @binding(6) var<storage, read_write> deformOut: array<vec4f>;
-@group(0) @binding(7) var<storage, read_write> packOut: array<f32>;
+@group(0) @binding(7) var<storage, read_write> packOut: array<vec2f>;
 
-// Height, height-weighted deformation and height-weighted packing crossing a face, taken from
-// the upwind cell.
+// Height, height-weighted deformation, and height-weighted packing and clay crossing a face, taken
+// from the upwind cell.
 struct Carried {
   height: f32,
   deformation: vec4f,
-  pack: f32,
+  pack: vec2f,
 }
 
-const NOTHING = Carried(0.0, vec4f(0.0), 0.0);
+const NOTHING = Carried(0.0, vec4f(0.0), vec2f(0.0));
 
 fn crossing(a: u32, b: u32, speed: f32) -> Carried {
   let source = select(b, a, speed > 0.0);
   var c: Carried;
   c.height = speed * hs[source];
   c.deformation = c.height * deform[source];
-  c.pack = c.height * pack[source];
+  // Clay is a height itself, so it moves at the sand's speed.
+  c.pack = vec2f(c.height * pack[source].x, speed * pack[source].y);
   return c;
 }
 
@@ -57,9 +58,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let k = P.dt / P.dx;
   let height = hs[i] - k * (e.height - w.height + s.height - nth.height);
   let carried = hs[i] * deform[i] - k * (e.deformation - w.deformation + s.deformation - nth.deformation);
-  let packed = hs[i] * pack[i] - k * (e.pack - w.pack + s.pack - nth.pack);
+  let packed = vec2f(hs[i] * pack[i].x, pack[i].y) - k * (e.pack - w.pack + s.pack - nth.pack);
   hsOut[i] = max(height, 0.0);
   // Where the sand is gone, so is its deformation and its packing.
   deformOut[i] = select(UNDEFORMED, carried / height, height > P.dryDepth);
-  packOut[i] = select(0.0, max(packed / height, 0.0), height > P.dryDepth);
+  packOut[i] = vec2f(select(0.0, max(packed.x / height, 0.0), height > P.dryDepth), clamp(packed.y, 0.0, hsOut[i]));
 }

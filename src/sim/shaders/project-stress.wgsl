@@ -5,8 +5,8 @@
 @group(0) @binding(2) var<storage, read> hw: array<f32>;
 @group(0) @binding(3) var<storage, read> hm: array<f32>;
 @group(0) @binding(4) var<storage, read> deform: array<vec4f>;
-// Extra cohesion from the Pack tool, Pa.
-@group(0) @binding(5) var<storage, read> pack: array<f32>;
+// Extra cohesion from patting (Pa), and the clay in the sand (m).
+@group(0) @binding(5) var<storage, read> pack: array<vec2f>;
 @group(0) @binding(6) var<storage, read_write> deformOut: array<vec4f>;
 @group(0) @binding(7) var<storage, read_write> stressOut: array<vec4f>;
 
@@ -31,7 +31,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let water = hw[i] + hm[i];
   let phi = water / (water + hs[i]);
   let stretch = principal(d);
-  let strain = projectStrain(log(stretch.values), cohesion(phi) + pack[i]);
+  let strain = projectStrain(log(stretch.values), cohesion(phi) + pack[i].x + P.clayCohesion * clayShare(pack[i].y, hs[i]));
   let values = exp(strain);
   let p = fromPrincipal(values, stretch.angle);
   deformOut[i] = vec4f(d.x, p.x, p.y, p.z);

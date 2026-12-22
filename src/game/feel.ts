@@ -5,10 +5,10 @@ import type { Team, Vec2 } from './hand';
 
 /**
  * How a hand's ball looks: its radius in metres (a sphere of what it holds), the share of it that
- * is sand (the rest is water), how wet that sand is (0 to 1), whether it is full, and how strongly
+ * is sand (the rest is water), how wet that sand is and how much of it is clay (0 to 1), whether it is full, and how strongly
  * it pours (0 when it doesn't).
  */
-export type Ball = { radius: number; sandShare: number; wetness: number; full: boolean; pouring: number };
+export type Ball = { radius: number; sandShare: number; wetness: number; clay: number; full: boolean; pouring: number };
 
 /** Below this (m³, a millilitre) a hand holds nothing worth drawing. */
 const nothing = 1e-6;
@@ -20,7 +20,7 @@ const smallestBall = 0.03;
 /** The ball a hand of `team` holding `load` shows; pouring if `action` pours or draws. */
 export function ballOf(load: Load, team: Team, action?: Action): Ball {
   const volume = load.sand + load.water;
-  if (volume < nothing) return { radius: 0, sandShare: 0, wetness: 0, full: false, pouring: 0 };
+  if (volume < nothing) return { radius: 0, sandShare: 0, wetness: 0, clay: 0, full: false, pouring: 0 };
   const litres = 0.001;
   // The brushes stop a hair short of the cap (brush.wgsl's 10 µL), so full is within that.
   const sandFull = load.sand >= gameplay.sandCarry * litres - 1e-5;
@@ -30,6 +30,7 @@ export function ballOf(load: Load, team: Team, action?: Action): Ball {
     radius: Math.max(smallestBall, Math.cbrt((3 * volume) / (4 * Math.PI))),
     sandShare: load.sand / volume,
     wetness: load.sand > nothing ? Math.min(1, load.sandWater / (soakedShare * load.sand)) : 0,
+    clay: load.sand > nothing ? Math.min(1, (load.clay ?? 0) / load.sand) : 0,
     full: sandFull || waterFull,
     pouring: pours ? action.strength : 0,
   };

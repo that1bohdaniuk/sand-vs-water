@@ -49,21 +49,26 @@ struct Brush {
   field: vec4f,
   house: vec4f,
   well: vec4f,
+  // How fast hands move pure clay, as a share of the speed of sand.
+  clayPace: f32,
 }
 
 @group(0) @binding(1) var<uniform> B: Brush;
 @group(0) @binding(2) var<storage, read_write> hs: array<f32>;
 @group(0) @binding(3) var<storage, read_write> hm: array<f32>;
 @group(0) @binding(4) var<storage, read_write> deform: array<vec4f>;
-@group(0) @binding(5) var<storage, read_write> pack: array<f32>;
+@group(0) @binding(5) var<storage, read_write> pack: array<vec2f>;
 
-// What each hand holds: sand, the water inside that sand, and water on its own (m³). Slots 0-3
+// Extra cohesion from patting (Pa) and the clay in the sand (m) are `pack`'s .x and .y.
+
+// What each hand holds: sand, the water inside that sand, water on its own, and how much of the sand
+// is clay (m³). Slots 0-3
 // are the hands; slot 4 + k is a ball hand k threw that is still in the air.
 struct Load {
   sand: f32,
   sandWater: f32,
   water: f32,
-  _pad: u32,
+  clay: f32,
 }
 
 @group(0) @binding(6) var<storage, read_write> loads: array<Load, 8>;
@@ -166,33 +171,37 @@ fn wake(c: vec2i) {
   activity[u32(c.y / 8) * (P.width / 8u) + u32(c.x / 8)] = B.wakeSteps;
 }
 
-// Adds sand (and the water inside it) to a cell. The new sand is undeformed and unpacked, so the
+// Adds sand (`add`: sand, the water inside it, the clay in it, heights) to a cell. The new sand is undeformed and unpacked, so the
 // cell's deformation and packing become the height-weighted mix, as advection mixes them.
-fn depositSand(i: u32, sand: f32, water: f32) {
+fn depositSand(i: u32, add: vec3f) {
+  let sand = add.x;
   let old = hs[i];
   let sum = old + sand;
   if (old > P.dryDepth) {
     deform[i] = (old * deform[i] + sand * UNDEFORMED) / sum;
-    pack[i] = old * pack[i] / sum;
+    pack[i].x = old * pack[i].x / sum;
   } else {
     deform[i] = UNDEFORMED;
-    pack[i] = 0.0;
+    pack[i].x = 0.0;
   }
   hs[i] = sum;
-  hm[i] += water;
+  hm[i] += add.y;
+  pack[i].y = min(pack[i].y + add.z, sum);
 }
 
-// Takes a share `f` of a cell's sand and of the water inside it; returns what it took (heights).
-fn takeSand(i: u32, f: f32) -> vec2f {
+// Takes a share `f` of a cell's sand, with its water and clay; returns what it took (as depositSand).
+fn takeSand(i: u32, f: f32) -> vec3f {
   let sand = hs[i];
   let water = hm[i];
+  let clay = pack[i].y;
   hs[i] = sand - sand * f;
   hm[i] = water - water * f;
+  pack[i].y = min(clay - clay * f, hs[i]);
   if (hs[i] <= P.dryDepth) {
     deform[i] = UNDEFORMED;
-    pack[i] = 0.0;
+    pack[i].x = 0.0;
   }
-  return vec2f(sand - hs[i], water - hm[i]);
+  return vec3f(sand - hs[i], water - hm[i], clay - pack[i].y);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -206,27 +215,33 @@ fn sandMain(@builtin(local_invocation_index) k: u32) {
   else if (B.kind == CARVE) { carve(k, load); }
   // A hand holding water pours that first (waterMain); otherwise it pours its sand.
   else if ((B.kind == POUR || B.kind == DRAW) && load.water <= 0.0 && load.sand > 0.0) {
-    let amount = min(B.sandRate * B.strength * B.dt, load.sand);
+    let amount = min(pace(load.clay, load.sand) * B.sandRate * B.strength * B.dt, load.sand);
     spreadSand(k, load, amount);
   }
   else if (B.kind == THROW && load.sand > 0.0) { spreadSand(k, load, load.sand); }
   else if (B.kind == PAT) { pat(k); }
 }
 
-// Sand under the brush, weighted (heights summed), and the brush's weight in all.
+// How fast hands move this sand, clay being slower: 1 for no clay, down to B.clayPace.
+fn pace(clay: f32, sand: f32) -> f32 {
+  return select(1.0, mix(1.0, B.clayPace, clamp(clay / sand, 0.0, 1.0)), clay > 0.0 && sand > 0.0);
+}
+
+// Sand under the brush, weighted (heights summed), the brush's weight in all, and the clay in that sand.
 fn sandUnder(k: u32, b: Box) -> vec4f {
   var here = vec4f(0.0);
   for (var n = k; n < count(b); n += THREADS) {
     let c = cellAt(b, n);
     let w = sandWeight(c);
-    here += vec4f(w * hs[index(c.x, c.y)], w, 0.0, 0.0);
+    let i = index(c.x, c.y);
+    here += vec4f(w * hs[i], w, w * pack[i].y, 0.0);
   }
   return total(k, here);
 }
 
 // Digs `depth` metres times the brush's weight out of every cell under it, or all a cell has where
 // it has less, so the hole keeps the brush's soft profile. Returns what it took (heights summed:
-// sand, water inside).
+// sand, water inside, clay).
 fn digSand(k: u32, b: Box, depth: f32) -> vec4f {
   var taken = vec4f(0.0);
   for (var n = k; n < count(b); n += THREADS) {
@@ -234,7 +249,7 @@ fn digSand(k: u32, b: Box, depth: f32) -> vec4f {
     let w = sandWeight(c);
     let i = index(c.x, c.y);
     if (w > 0.0 && hs[i] > 0.0) {
-      taken += vec4f(takeSand(i, min(1.0, w * depth / hs[i])), 0.0, 0.0);
+      taken += vec4f(takeSand(i, min(1.0, w * depth / hs[i])), 0.0);
       wake(c);
     }
   }
@@ -248,11 +263,12 @@ fn grabSand(k: u32, load: Load) {
   let room = B.sandCap - load.sand;
   if (under.x <= 0.0 || room <= FULL_MARGIN) { return; }
   // Where cells run out it digs a little less than the rate this step: never more than fits.
-  let amount = min(B.sandRate * B.strength * B.dt, room);
+  let amount = min(pace(under.z, under.x) * B.sandRate * B.strength * B.dt, room);
   let got = digSand(k, b, amount / (under.y * area));
   if (k == 0u) {
     loads[B.hand].sand = min(B.sandCap, load.sand + got.x * area);
     loads[B.hand].sandWater = load.sandWater + got.y * area;
+    loads[B.hand].clay = load.clay + got.z * area;
   }
 }
 
@@ -282,7 +298,7 @@ fn carve(k: u32, load: Load) {
   let sides = total(k, banks);
   let under = sandUnder(k, b);
   let room = max(0.0, B.sandCap - load.sand);
-  var amount = B.sandRate * B.strength * B.dt;
+  var amount = pace(under.z, under.x) * B.sandRate * B.strength * B.dt;
   if (sides.x + sides.y == 0.0) { amount = min(amount, room); }
   if (amount <= 0.0 || under.x <= 0.0) { return; }
   let got = digSand(k, b, amount / (under.y * area));
@@ -294,9 +310,10 @@ fn carve(k: u32, load: Load) {
   if (k == 0u) {
     loads[B.hand].sand = min(B.sandCap, load.sand + intoBall);
     loads[B.hand].sandWater = load.sandWater + got.y * area * ball;
+    loads[B.hand].clay = load.clay + got.z * area * ball;
   }
   if (ball >= 1.0) { return; }
-  let spoil = got.xy * (1.0 - ball);
+  let spoil = got.xyz * (1.0 - ball);
   let shares = select(vec2f(0.5), vec2f(1.0, 0.0), sides.y == 0.0);
   let split = select(shares, vec2f(0.0, 1.0), sides.x == 0.0);
   for (var n = k; n < count(b); n += THREADS) {
@@ -306,13 +323,13 @@ fn carve(k: u32, load: Load) {
     let p = dot(d, side);
     if (a >= -reach && a <= len + reach && abs(p) > reach && abs(p) <= reach + B.bankWidth && !onTarget(c)) {
       let s = select(split.y / sides.y, split.x / sides.x, p > 0.0);
-      depositSand(index(c.x, c.y), spoil.x * s, spoil.y * s);
+      depositSand(index(c.x, c.y), spoil * s);
       wake(c);
     }
   }
 }
 
-// Puts `amount` m³ of the hand's sand (with its share of the water inside) on the cells under the
+// Puts `amount` m³ of the hand's sand (with its share of the water and clay inside) on the cells under the
 // brush, following its falloff: a soft mound for pour and throw, a ridge for draw.
 fn spreadSand(k: u32, load: Load, amount: f32) {
   let b = box(B.radius);
@@ -321,17 +338,17 @@ fn spreadSand(k: u32, load: Load, amount: f32) {
   if (weights <= 0.0) { return; }
   let all = amount >= load.sand;
   let water = select(load.sandWater * amount / load.sand, load.sandWater, all);
-  let sandDepth = amount / (weights * area);
-  let waterDepth = water / (weights * area);
+  let clay = select(load.clay * amount / load.sand, load.clay, all);
+  let depths = vec3f(amount, water, clay) / (weights * area);
   var given = vec4f(0.0);
   for (var n = k; n < count(b); n += THREADS) {
     let c = cellAt(b, n);
     let w = sandWeight(c);
     if (w > 0.0) {
       let i = index(c.x, c.y);
-      let before = vec2f(hs[i], hm[i]);
-      depositSand(i, w * sandDepth, w * waterDepth);
-      given += vec4f(vec2f(hs[i], hm[i]) - before, 0.0, 0.0);
+      let before = vec3f(hs[i], hm[i], pack[i].y);
+      depositSand(i, w * depths);
+      given += vec4f(vec3f(hs[i], hm[i], pack[i].y) - before, 0.0);
       wake(c);
     }
   }
@@ -340,6 +357,7 @@ fn spreadSand(k: u32, load: Load, amount: f32) {
     // The last of it empties the hand exactly.
     loads[B.hand].sand = select(max(0.0, load.sand - gave.x * area), 0.0, all);
     loads[B.hand].sandWater = select(max(0.0, load.sandWater - gave.y * area), 0.0, all);
+    loads[B.hand].clay = select(max(0.0, load.clay - gave.z * area), 0.0, all);
   }
 }
 
@@ -387,7 +405,7 @@ fn pat(k: u32) {
       let i = index(c.x, c.y);
       let d = patRaw(c, aim, close) - sandWeight(c) * mean;
       if (d < 0.0 && hs[i] > 0.0) {
-        taken += vec4f(takeSand(i, min(1.0, min(-d, hs[i]) * toGive / hs[i])), 0.0, 0.0);
+        taken += vec4f(takeSand(i, min(1.0, min(-d, hs[i]) * toGive / hs[i])), 0.0);
         wake(c);
       }
     }
@@ -397,7 +415,7 @@ fn pat(k: u32) {
       let d = patRaw(c, aim, close) - sandWeight(c) * mean;
       if (d > 0.0) {
         let add = d / moving.x * got.x;
-        depositSand(index(c.x, c.y), add, got.y * add / max(got.x, 1e-30));
+        depositSand(index(c.x, c.y), vec3f(add, got.yz * add / max(got.x, 1e-30)));
         wake(c);
       }
     }
@@ -408,7 +426,7 @@ fn pat(k: u32) {
     let i = index(c.x, c.y);
     let w = sandWeight(c);
     if (w > 0.0 && hs[i] > P.dryDepth) {
-      pack[i] = min(B.packMax, pack[i] + w * B.packRate * B.strength * B.dt);
+      pack[i].x = min(B.packMax, pack[i].x + w * B.packRate * B.strength * B.dt);
       wake(c);
     }
   }
@@ -429,8 +447,8 @@ fn waterMain(@builtin(local_invocation_index) k: u32) {
   else if (B.kind == LAUNCH && k == 0u) {
     // The ball leaves the hand: it flies in its own slot until it lands (a THROW from that slot).
     let air = loads[B.hand + 4u];
-    loads[B.hand + 4u] = Load(air.sand + load.sand, air.sandWater + load.sandWater, air.water + load.water, 0u);
-    loads[B.hand] = Load(0.0, 0.0, 0.0, 0u);
+    loads[B.hand + 4u] = Load(air.sand + load.sand, air.sandWater + load.sandWater, air.water + load.water, air.clay + load.clay);
+    loads[B.hand] = Load(0.0, 0.0, 0.0, 0.0);
   }
 }
 

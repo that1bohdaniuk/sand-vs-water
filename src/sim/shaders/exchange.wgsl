@@ -3,8 +3,10 @@
 @group(0) @binding(2) var<storage, read> hm: array<f32>;
 @group(0) @binding(3) var<storage, read> velS: array<vec2f>;
 @group(0) @binding(4) var<storage, read> velM: array<vec2f>;
-@group(0) @binding(5) var<storage, read_write> velSOut: array<vec2f>;
-@group(0) @binding(6) var<storage, read_write> velMOut: array<vec2f>;
+// Clay in the sand, metres, in .y.
+@group(0) @binding(5) var<storage, read> pack: array<vec2f>;
+@group(0) @binding(6) var<storage, read_write> velSOut: array<vec2f>;
+@group(0) @binding(7) var<storage, read_write> velMOut: array<vec2f>;
 
 // New (sand, mixed water) speeds on the face between cells a and b. The paper updates both
 // explicitly, which overshoots once c_e Δt is large. This solves the same equations implicitly:
@@ -15,8 +17,9 @@ fn exchange(a: u32, b: u32, axis: u32) -> vec2f {
   let sand = 0.5 * (hs[a] + hs[b]);
   let mixed = 0.5 * (hm[a] + hm[b]);
   if (sand <= P.dryDepth || mixed <= P.dryDepth) { return vec2f(us, um); }
-  let toSand = P.dt * P.exchange * mixed / (P.sandDensity * sand);
-  let toWater = P.dt * P.exchange / P.waterDensity;
+  let rate = mix(P.exchange, P.clayExchange, clayShare(pack[a].y + pack[b].y, hs[a] + hs[b]));
+  let toSand = P.dt * rate * mixed / (P.sandDensity * sand);
+  let toWater = P.dt * rate / P.waterDensity;
   let relative = (us - um) / (1.0 + toSand + toWater);
   return vec2f(us - toSand * relative, um + toWater * relative);
 }

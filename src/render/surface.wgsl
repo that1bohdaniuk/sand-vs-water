@@ -26,7 +26,8 @@ struct View {
   // Per hand: the body's x and y in metres, team (0 sand, 1 water, plus 2 for the hand the player
   // controls), and the arm's reach in metres.
   hands: array<vec4f, 4>,
-  // Per hand: the fingertip's x and y in metres, and its brush's radius in metres.
+  // Per hand: the fingertip's x and y in metres, its brush's radius in metres, and the share of its
+  // ball's sand that is clay.
   tips: array<vec4f, 4>,
   // Per hand's ball: radius in metres (0 when empty), share of sand, wetness of that sand, and how
   // strongly it pours (0 to 1) plus 2 when full.
@@ -44,7 +45,7 @@ struct View {
   _pad5: f32,
   _pad6: f32,
   // Balls in flight: x and y in metres, height above the ground under them, radius; and their
-  // share of sand and wetness.
+  // share of sand, its wetness and its share of clay.
   flights: array<vec4f, 4>,
   flightLooks: array<vec4f, 4>,
   // The targets (metres): rectangles as (x0, y0, x1, y1), the well's centre and radius, and their
@@ -60,6 +61,8 @@ struct View {
 @group(0) @binding(2) var<storage, read> sand: array<f32>;
 @group(0) @binding(3) var<storage, read> mixed: array<f32>;
 @group(0) @binding(4) var<storage, read> water: array<f32>;
+// Clay in the sand, metres, in .y.
+@group(0) @binding(5) var<storage, read> pack: array<vec2f>;
 
 struct Out {
   @builtin(position) position: vec4f,
@@ -70,6 +73,8 @@ struct Out {
   @location(2) wetness: f32,
   // Where on the sandbox, metres (for the ghost).
   @location(3) place: vec2f,
+  // Share of the sand that is clay, 0 to 1.
+  @location(4) clay: f32,
 }
 
 fn cell(x: i32, y: i32) -> u32 {
@@ -83,6 +88,11 @@ fn surface(x: i32, y: i32, layer: u32) -> f32 {
   if (layer >= 1u) { top += sand[i]; }
   if (layer >= 2u) { top += water[i]; }
   return top;
+}
+
+// How much of a cell's sand `part` metres are, 0 to 1.
+fn shareOfSand(part: f32, i: u32) -> f32 {
+  return select(0.0, clamp(part / sand[i], 0.0, 1.0), sand[i] > view.dryDepth);
 }
 
 fn vertex(index: u32, layer: u32) -> Out {
@@ -108,7 +118,8 @@ fn vertex(index: u32, layer: u32) -> Out {
   out.normal = vec3f(surface(x - 1, y, layer) - surface(x + 1, y, layer), 2.0 * view.dx,
     surface(x, y - 1, layer) - surface(x, y + 1, layer));
   out.thickness = thickness;
-  out.wetness = select(0.0, clamp(mixed[i] / sand[i], 0.0, 1.0), sand[i] > view.dryDepth);
+  out.wetness = shareOfSand(mixed[i], i);
+  out.clay = shareOfSand(pack[i].y, i);
   return out;
 }
 
@@ -122,7 +133,14 @@ fn light(normal: vec3f) -> f32 {
 
 const dryColour = vec3f(0.88, 0.76, 0.53);
 const wetColour = vec3f(0.5, 0.39, 0.25);
+const dryClayColour = vec3f(0.74, 0.37, 0.25);
+const wetClayColour = vec3f(0.46, 0.19, 0.13);
 const waterColour = vec3f(0.2, 0.5, 0.85);
+
+// The colour of sand, darker when wet and redder with clay in it.
+fn sandColour(wetness: f32, clay: f32) -> vec3f {
+  return mix(mix(dryColour, wetColour, wetness), mix(dryClayColour, wetClayColour, wetness), clay);
+}
 
 // How much of the ghost shows at a point: a soft, faint ridge across its width, 0 outside it.
 fn ghostAt(p: vec2f) -> f32 {
@@ -201,7 +219,7 @@ fn withGhost(colour: vec3f, p: vec2f) -> vec3f {
 
 @fragment fn sandFragment(in: Out) -> @location(0) vec4f {
   if (in.thickness < 0.0005) { discard; }
-  let colour = withTargets(mix(dryColour, wetColour, in.wetness), in.place);
+  let colour = withTargets(sandColour(in.wetness, in.clay), in.place);
   return vec4f(withGhost(colour * light(in.normal), in.place), 1.0);
 }
 
@@ -306,7 +324,7 @@ struct Map {
     let i = cell(i32(floor(at.x / view.dx)), i32(floor(at.y / view.dx)));
     colour = vec3f(0.42, 0.4, 0.36);
     if (sand[i] > view.dryDepth) {
-      colour = mix(vec3f(0.88, 0.76, 0.53), vec3f(0.5, 0.39, 0.25), clamp(mixed[i] / sand[i], 0.0, 1.0));
+      colour = sandColour(shareOfSand(mixed[i], i), shareOfSand(pack[i].y, i));
     }
     if (water[i] > 0.001) {
       colour = mix(colour, vec3f(0.1, 0.35, 0.75), clamp(0.5 + water[i] * 10.0, 0.0, 0.95));
@@ -369,6 +387,8 @@ struct Ball {
   @location(0) local: vec2f,
   // Share of sand, wetness, full (0 or 1), and 1 for a grain or drop (drawn flat, no rim).
   @location(1) @interpolate(flat) look: vec4f,
+  // Share of its sand that is clay.
+  @location(2) @interpolate(flat) clay: f32,
 }
 
 fn hidden() -> Ball {
@@ -390,6 +410,7 @@ fn hash(n: u32) -> f32 {
   var centre: vec3f;
   var radius: f32;
   var look: vec4f;
+  var clay: f32;
   let n = view.handCount;
   if (i < 4u) {
     if (i >= n || view.balls[i].x <= 0.0) { return hidden(); }
@@ -398,6 +419,7 @@ fn hash(n: u32) -> f32 {
     radius = b.x;
     centre = vec3f(tip.x, surfaceAt(tip) + radius + ballLift(pourOf(b)), tip.y);
     look = vec4f(b.y, b.z, select(0.0, 1.0, b.w >= 2.0), 0.0);
+    clay = view.tips[i].w;
   } else if (i < 4u + 4u * trickle) {
     let k = (i - 4u) / trickle;
     let j = (i - 4u) % trickle;
@@ -415,6 +437,7 @@ fn hash(n: u32) -> f32 {
     centre = vec3f(tip.x + spread.x, mix(top, ground, phase * phase), tip.y + spread.y);
     radius = 0.022 + 0.014 * pour;
     look = vec4f(b.y, b.z, 0.0, 1.0);
+    clay = view.tips[k].w;
   } else {
     let f = i - 4u - 4u * trickle;
     if (f >= u32(view.flightCount)) { return hidden(); }
@@ -422,6 +445,7 @@ fn hash(n: u32) -> f32 {
     radius = flight.w;
     centre = vec3f(flight.x, surfaceAt(flight.xy) + radius + 0.06 + flight.z, flight.y);
     look = vec4f(view.flightLooks[f].x, view.flightLooks[f].y, 0.0, 0.0);
+    clay = view.flightLooks[f].z;
   }
   // The square faces the camera: across is x, up is the camera's up.
   let up = vec3f(0.0, view.cosE, -view.sinE);
@@ -430,14 +454,14 @@ fn hash(n: u32) -> f32 {
   out.position = clip(centre + (vec3f(c.x, 0.0, 0.0) + c.y * up) * radius);
   out.local = c;
   out.look = look;
+  out.clay = clay;
   return out;
 }
 
 @fragment fn ballFragment(in: Ball) -> @location(0) vec4f {
   let d2 = dot(in.local, in.local);
   if (d2 > 1.0) { discard; }
-  let sandColour = mix(dryColour, wetColour, in.look.y);
-  let colour = mix(waterColour, sandColour, in.look.x);
+  let colour = mix(waterColour, sandColour(in.look.y, in.clay), in.look.x);
   if (in.look.w > 0.5) { return vec4f(colour * 0.95, 1.0); }
   // A sphere's normal: across, up, and towards the camera.
   let toward = sqrt(1.0 - d2);

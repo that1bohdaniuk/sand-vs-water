@@ -27,8 +27,8 @@ import velocityCode from './shaders/velocity.wgsl?raw';
 /** A point or direction in metres (or m/s): x across the sandbox, y along it from the tap end. */
 export type Vec2 = { x: number; y: number };
 
-/** What one hand carries, in cubic metres: sand, the water inside that sand, and water on its own. */
-export type Load = { sand: number; sandWater: number; water: number };
+/** What one hand carries, in cubic metres: sand, the water inside that sand, water on its own, and how much of the sand is clay. */
+export type Load = { sand: number; sandWater: number; water: number; clay?: number };
 
 /** Most hands the brushes keep loads for (brush.wgsl's `loads`). */
 export const maxHands = 4;
@@ -54,7 +54,7 @@ function brushEntries(team: Team, kind: Action['kind']): BrushEntry[] {
 }
 
 /** Bytes of brush.wgsl's Brush. */
-const brushBytes = 160;
+const brushBytes = 176;
 
 /**
  * Where a throw from `from` along `dir` with `strength` lands, metres: up to `gameplay.throwRange`
@@ -74,7 +74,7 @@ const sandMargin = 0.05;
 export type Inlet = { x0: number; y0: number; x1: number; y1: number; rate: number };
 
 /**
- * Heights in metres per cell (x east, y south). `water` starts as pure water, `mixed` inside the
+ * Heights in metres per cell (x east, y south). `clay` is how much of `sand` is clay. `water` starts as pure water, `mixed` inside the
  * sand. `params` override the current parameters when the scene loads. With `drain`, the far
  * row (the last y) is open: pure water reaching it leaves and counts in `goalLiters`. With
  * `targets`, water running into the well leaves too, and no hand can change the sand on a target.
@@ -83,6 +83,7 @@ export type Scene = {
   name: string;
   terrain?: (x: number, y: number) => number;
   sand?: (x: number, y: number) => number;
+  clay?: (x: number, y: number) => number;
   water?: (x: number, y: number) => number;
   mixed?: (x: number, y: number) => number;
   inlet?: Inlet;
@@ -126,7 +127,7 @@ type Pass = { name: string; pipeline: GPUComputePipeline; groups: GPUBindGroup[]
 type Parity = Record<PairName, number>;
 
 /** Bytes of common.wgsl's Params, rounded up to a multiple of 16. */
-const uniformBytes = 112;
+const uniformBytes = 128;
 
 /**
  * The shader parameters (common.wgsl's Params) for a grid of `width` x `height` cells and a time
@@ -137,7 +138,7 @@ export function packUniforms(dt: number, width = params.gridWidth, height = para
   const data = new ArrayBuffer(uniformBytes);
   new Uint32Array(data, 0, 2).set([width, height]);
   const { shear, lambda } = lame();
-  new Float32Array(data, 8, 26).set([
+  new Float32Array(data, 8, 30).set([
     dt,
     params.cellSize,
     params.gravity,
@@ -165,6 +166,10 @@ export function packUniforms(dt: number, width = params.gridWidth, height = para
     soak ? params.infiltration : 0,
     params.infiltrationDepth,
     params.soakInstantly ? 1 : 0,
+    gameplay.clayCohesion,
+    gameplay.clayExchange,
+    gameplay.clayFriction,
+    gameplay.claySeepage,
   ]);
   return data;
 }
@@ -242,7 +247,7 @@ export class Simulator {
     ];
     // Algorithm 1 of the paper, one water substep. Pass names group the paper's steps for timing.
     const waterSubstep = [
-      spec('diffuse water', pipeline(diffuseCode), ['hwMixed', 'velM'], ['hwMixed', 'velM']),
+      spec('diffuse water', pipeline(diffuseCode), ['hwMixed', 'velM', 'hs', 'pack'], ['hwMixed', 'velM']),
       spec('water height', height, ['hw', 'velW'], ['hw']),
       spec('water height', height, ['hwMixed', 'velM'], ['hwMixed']),
       ...split,
@@ -254,12 +259,12 @@ export class Simulator {
       spec('extrapolate boundary', pipeline(extrapolateCode), ['hs', 'velS', 'deform'], ['velS', 'deform'], sand),
       spec('sand height', pipeline(sandHeightCode), ['hs', 'velS', 'deform', 'pack'], ['hs', 'deform', 'pack'], sand),
       spec('sand velocity', velocity[2], [H, zero, 'hs', 'hw', 'velS', 'hs'], ['velS'], sand),
-      spec('sand velocity', pipeline(exchangeCode), ['hs', 'hwMixed', 'velS', 'velM'], ['velS', 'velM'], sand),
+      spec('sand velocity', pipeline(exchangeCode), ['hs', 'hwMixed', 'velS', 'velM', 'pack'], ['velS', 'velM'], sand),
       spec('project deformation', pipeline(projectStressCode), ['hs', 'hw', 'hwMixed', 'deform', 'pack'], ['deform', stress], sand),
       spec('evolve deformation', pipeline(internalForceCode), ['hs', stress, 'velS'], ['velS'], sand),
       spec('evolve deformation', pipeline(deformCode), ['hs', 'deform', 'velS'], ['deform'], sand),
       ...sandSplit,
-      spec('friction', pipeline(frictionCode), ['hs', 'hwMixed', 'velS'], ['velS'], sand),
+      spec('friction', pipeline(frictionCode), ['hs', 'hwMixed', 'velS', 'pack'], ['velS'], sand),
     ];
     const step: PassSpec[] = [];
     step.push(...tiles);
@@ -378,7 +383,10 @@ export class Simulator {
     const undeformed = new Float32Array(4 * cells);
     for (let i = 0; i < cells; i++) undeformed.set([0, 1, 0, 1], 4 * i);
     queue.writeBuffer(this.current('deform'), 0, undeformed);
-    queue.writeBuffer(this.current('pack'), 0, new Float32Array(cells));
+    const clay = grid(scene.clay);
+    const packAndClay = new Float32Array(2 * cells);
+    for (let i = 0; i < cells; i++) packAndClay[2 * i + 1] = clay[i];
+    queue.writeBuffer(this.current('pack'), 0, packAndClay);
     this.wake();
   }
 
@@ -437,7 +445,7 @@ export class Simulator {
 
   /** Hand `hand` starts holding this (m³), replacing what it held. For tests. */
   setLoad(hand: number, load: Load): void {
-    this.device.queue.writeBuffer(this.loadBuffer, 16 * hand, new Float32Array([load.sand, load.sandWater, load.water, 0]));
+    this.device.queue.writeBuffer(this.loadBuffer, 16 * hand, new Float32Array([load.sand, load.sandWater, load.water, load.clay ?? 0]));
   }
 
   /**
@@ -446,7 +454,7 @@ export class Simulator {
    */
   get loads(): Promise<Load[]> {
     return this.readBuffer(this.loadBuffer).then((data) =>
-      Array.from({ length: loadSlots }, (_, k) => ({ sand: data[4 * k], sandWater: data[4 * k + 1], water: data[4 * k + 2] })));
+      Array.from({ length: loadSlots }, (_, k) => ({ sand: data[4 * k], sandWater: data[4 * k + 1], water: data[4 * k + 2], clay: data[4 * k + 3] })));
   }
 
   step(timing?: StepTiming): void {
@@ -636,6 +644,7 @@ export class Simulator {
       const { field, well, house } = this.targets;
       new Float32Array(data, 112, 12).set([field.x0, field.y0, field.x1, field.y1, house.x0, house.y0, house.x1, house.y1, well.x, well.y, well.radius, 0]);
     }
+    new Float32Array(data, 160, 1)[0] = g.clayPace;
     this.device.queue.writeBuffer(this.brushUniforms[slot], 0, data);
     for (const entry of run) {
       const pass = encoder.beginComputePass({ timestampWrites: perPass?.('brushes') });

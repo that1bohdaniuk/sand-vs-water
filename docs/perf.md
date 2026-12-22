@@ -248,3 +248,52 @@ Per pass with four hands working, all tiles (GPU ms per step): split water 1.24,
 evolve deformation 0.86, project deformation 0.81, extrapolate boundary 0.58, sand height 0.57,
 friction 0.37, water velocity 0.30, water height 0.26, diffuse water 0.21, brushes 0.07, active tiles
 0.07, drain 0.01.
+
+## Clay, and the first run on an RTX 4070 Ti, 2026-12-23
+
+Measured on Windows 11 with an NVIDIA RTX 4070 Ti in Chrome, so the numbers are not comparable with the M3's above.
+Each pair is before and after clay: the sand now carries its clay along, and drag, seepage, friction and
+cohesion look it up. **Result: clay costs nothing measurable. The slowest scene takes 1.1 ms per step at
+standard and 3.6 ms at high quality, inside the 8 ms budget.** The differences are within what two runs differ by.
+
+Standard, 104 x 600 cells, 3 water substeps:
+
+| Scene | Tiles simulated | Wall ms/step before | after | GPU ms/step before | after |
+| --- | --- | --- | --- | --- | --- |
+| Figure 4 piles, all tiles | 975 | 0.70 | 0.72 | 0.37 | 0.41 |
+| Figure 4 piles, idle tiles skipped | 474 | 0.75 | 0.79 | 0.34 | 0.35 |
+| Slope, dry, all tiles | 975 | 0.78 | 0.81 | 0.36 | 0.38 |
+| Slope, dry, idle tiles skipped | 0 | 0.98 | 0.94 | 0.26 | 0.26 |
+| Slope under sand and flowing water, all tiles | 975 | 0.78 | 0.82 | 0.37 | 0.38 |
+| Slope under sand and flowing water, idle tiles skipped | 537 | 0.77 | 0.82 | 0.32 | 0.33 |
+| Dam low, washing out, all tiles | 975 | 1.15 | 1.08 | 0.37 | 0.40 |
+| Dam low, washing out, idle tiles skipped | 546 | 0.97 | 0.94 | 0.33 | 0.36 |
+| Dam medium, collapsing, all tiles | 975 | 1.03 | 0.86 | 0.38 | 0.39 |
+| Dam medium, collapsing, idle tiles skipped | 429 | 0.83 | 0.92 | 0.34 | 0.35 |
+| Dam high, breaking, all tiles | 975 | 0.89 | 0.92 | 0.37 | 0.41 |
+| Dam high, breaking, idle tiles skipped | 426 | 0.92 | 0.90 | 0.34 | 0.35 |
+| Sandbox normal, stream reaching the far end, all tiles | 975 | 0.94 | 0.98 | 0.36 | 0.42 |
+| Sandbox normal, stream reaching the far end, idle tiles skipped | 962 | 0.92 | 0.91 | 0.35 | 0.39 |
+| Sandbox normal, stream and four hands working, all tiles | 975 | 1.05 | 0.98 | 0.58 | 0.68 |
+| Sandbox normal, stream and four hands working, idle tiles skipped | 962 | 0.93 | 1.06 | 0.48 | 0.68 |
+
+High, 208 x 1200 cells, 6 water substeps:
+
+| Scene | Tiles simulated | Wall ms/step before | after | GPU ms/step before | after |
+| --- | --- | --- | --- | --- | --- |
+| Figure 4 piles, all tiles | 3900 | 3.12 | 3.14 | 3.02 | 2.70 |
+| Figure 4 piles, idle tiles skipped | 1807 | 3.99 | 2.69 | 1.96 | 2.10 |
+| Slope, dry, all tiles | 3900 | 3.34 | 3.37 | 3.01 | 2.73 |
+| Slope, dry, idle tiles skipped | 0 | 2.57 | 1.85 | 1.56 | 1.41 |
+| Slope under sand and flowing water, all tiles | 3900 | 3.13 | 3.48 | 2.72 | 2.89 |
+| Slope under sand and flowing water, idle tiles skipped | 2058 | 2.53 | 2.49 | 2.57 | 2.10 |
+| Dam low, washing out, all tiles | 3900 | 3.10 | 3.50 | 2.69 | 2.77 |
+| Dam low, washing out, idle tiles skipped | 2158 | 2.28 | 2.33 | 1.99 | 2.21 |
+| Dam medium, collapsing, all tiles | 3900 | 3.28 | 3.18 | 2.77 | 2.59 |
+| Dam medium, collapsing, idle tiles skipped | 1586 | 2.28 | 2.24 | 2.17 | 2.04 |
+| Dam high, breaking, all tiles | 3900 | 2.93 | 3.21 | 2.66 | 2.65 |
+| Dam high, breaking, idle tiles skipped | 1498 | 1.99 | 2.46 | 1.91 | 1.92 |
+| Sandbox normal, stream reaching the far end, all tiles | 3900 | 3.14 | 3.56 | 2.72 | 3.08 |
+| Sandbox normal, stream reaching the far end, idle tiles skipped | 3796 | 3.07 | 3.08 | 2.75 | 2.75 |
+| Sandbox normal, stream and four hands working, all tiles | 3900 | 3.06 | 3.50 | 2.88 | 2.89 |
+| Sandbox normal, stream and four hands working, idle tiles skipped | 3794 | 3.16 | 3.38 | 2.75 | 2.97 |

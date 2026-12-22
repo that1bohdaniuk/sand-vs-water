@@ -28,6 +28,12 @@ struct Params {
   infiltration: f32,
   infiltrationDepth: f32,
   soakInstantly: f32,
+  // What pure clay has instead of sand's values: cohesion it adds, exchange, friction, and the share
+  // of sand's seepage.
+  clayCohesion: f32,
+  clayExchange: f32,
+  clayFriction: f32,
+  claySeepage: f32,
 }
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -58,6 +64,11 @@ fn clampedIndex(x: i32, y: i32) -> u32 {
 // One step towards the east face's neighbour (axis 0) or the south face's (axis 1).
 fn across(axis: u32) -> vec2i {
   return select(vec2i(0, 1), vec2i(1, 0), axis == 0u);
+}
+
+// The share of some sand (its height) that is clay, 0 to 1.
+fn clayShare(clay: f32, sand: f32) -> f32 {
+  return select(0.0, clamp(clay / sand, 0.0, 1.0), clay > 0.0 && sand > P.dryDepth);
 }
 
 // Water inside sand after pure water soaks in. The paper fills sand up to its own height at once

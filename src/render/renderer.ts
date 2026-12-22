@@ -76,7 +76,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
     // Team: 0 sand, 1 water, plus 2 for the hand the player controls.
     shown.forEach((h, k) => {
       new Float32Array(data, 80 + 16 * k, 4).set([h.pos.x, h.pos.y, (h.team === 'water' ? 1 : 0) + (k === selected ? 2 : 0), gameplay.armReach]);
-      new Float32Array(data, 144 + 16 * k, 4).set([h.tip.x, h.tip.y, gameplay.brushRadius, 0]);
+      new Float32Array(data, 144 + 16 * k, 4).set([h.tip.x, h.tip.y, gameplay.brushRadius, feel.balls[k]?.clay ?? 0]);
       const b = feel.balls[k];
       if (b) new Float32Array(data, 208 + 16 * k, 4).set([b.radius, b.sandShare, b.wetness, b.pouring + (b.full ? 2 : 0)]);
     });
@@ -92,7 +92,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
         f.from.x + (f.landing.x - f.from.x) * t, f.from.y + (f.landing.y - f.from.y) * t,
         4 * arcHeight(distance) * t * (1 - t), f.ball.radius,
       ]);
-      new Float32Array(data, 624 + 16 * k, 2).set([f.ball.sandShare, f.ball.wetness]);
+      new Float32Array(data, 624 + 16 * k, 3).set([f.ball.sandShare, f.ball.wetness, f.ball.clay]);
     });
     if (feel.targets) {
       const { field, well, house } = feel.targets;
@@ -113,6 +113,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
       { binding: 2, visibility: visible, buffer: { type: 'read-only-storage' } },
       { binding: 3, visibility: visible, buffer: { type: 'read-only-storage' } },
       { binding: 4, visibility: visible, buffer: { type: 'read-only-storage' } },
+      { binding: 5, visibility: visible, buffer: { type: 'read-only-storage' } },
     ],
   });
   const module = device.createShaderModule({ code });
@@ -141,7 +142,7 @@ export function createRenderer(device: GPUDevice, canvas: HTMLCanvasElement, sim
   // The simulator alternates between two buffers per field, so there are two bind groups to choose from.
   const groups = new Map<string, GPUBindGroup>();
   const group = () => {
-    const buffers = [uniforms, simulator.fields.H, simulator.current('hs'), simulator.current('hwMixed'), simulator.current('hw')];
+    const buffers = [uniforms, simulator.fields.H, simulator.current('hs'), simulator.current('hwMixed'), simulator.current('hw'), simulator.current('pack')];
     const key = buffers.map((b) => b.label).join();
     if (!groups.has(key)) {
       groups.set(key, device.createBindGroup({ layout, entries: buffers.map((buffer, binding) => ({ binding, resource: { buffer } })) }));

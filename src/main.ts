@@ -289,7 +289,8 @@ function describeBall(ball: Ball, load: Load, team: Team): string {
   const full = ball.full ? ' · full' : '';
   if (load.sand > 0) {
     const water = load.water > 0 ? ` + ${litres(load.water)} L water` : '';
-    return `ball ${litres(load.sand)} of ${gameplay.sandCarry} L sand${water}${full}`;
+    const clay = ball.clay >= 0.005 ? ` (${Math.round(100 * ball.clay)}% clay)` : '';
+    return `ball ${litres(load.sand)} of ${gameplay.sandCarry} L sand${clay}${water}${full}`;
   }
   const cap = team === 'water' ? gameplay.waterCarry : gameplay.sandTeamWater;
   return `ball ${litres(load.water)} of ${cap} L water${full}`;

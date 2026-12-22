@@ -2,7 +2,9 @@
 @group(0) @binding(1) var<storage, read> hs: array<f32>;
 @group(0) @binding(2) var<storage, read> hm: array<f32>;
 @group(0) @binding(3) var<storage, read> vel: array<vec2f>;
-@group(0) @binding(4) var<storage, read_write> velOut: array<vec2f>;
+// Clay in the sand, metres, in .y.
+@group(0) @binding(4) var<storage, read> pack: array<vec2f>;
+@group(0) @binding(5) var<storage, read_write> velOut: array<vec2f>;
 
 fn uAt(x: i32, y: i32) -> f32 {
   if (x < 0 || x >= lastX() || y < 0 || y > lastY()) { return 0.0; }
@@ -23,7 +25,8 @@ fn slowed(a: u32, b: u32, along: f32, side: f32) -> f32 {
   let weight = max(P.sandDensity * sand - P.waterDensity * mixed, 0.0) / (P.sandDensity * sand);
   let speed = length(vec2f(along, side));
   if (speed == 0.0) { return 0.0; }
-  return along * max((speed - P.dt * P.friction * P.gravity * weight) / speed, 0.0);
+  let mu = mix(P.friction, P.clayFriction, clayShare(pack[a].y + pack[b].y, hs[a] + hs[b]));
+  return along * max((speed - P.dt * mu * P.gravity * weight) / speed, 0.0);
 }
 
 @compute @workgroup_size(8, 8)

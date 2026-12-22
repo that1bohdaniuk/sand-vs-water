@@ -221,6 +221,21 @@ export const gameplay = {
   /** Extra cohesion pat gives the sand, Pa, and how long a press at full strength takes to give all of it, s. */
   packBonus: 3000,
   packTime: 0.5,
+  /**
+   * Clay: what a cell of pure clay has instead of sand's values (a mix lies in between): cohesion it
+   * adds at any wetness, Pa; how strongly water inside drags it, kg/(m³·s); friction with the ground;
+   * and the share of sand's seepage. Hands dig and pour it at `clayPace` of the speed of sand.
+   */
+  clayCohesion: 6000,
+  clayExchange: 1e6,
+  clayFriction: 1,
+  claySeepage: 0.1,
+  clayPace: 1 / 3,
+  /** The two clay patches: size, distance from their side (right, then left) to their edge, and from the top, metres. */
+  claySize: 0.4,
+  clayFromSide: 0.3,
+  clayY1: 10,
+  clayY2: 20,
   /** Throw: how far the ball lands at full strength, metres, and how long it flies, seconds (sets the water's speed). */
   throwRange: 3,
   throwFlight: 0.4,

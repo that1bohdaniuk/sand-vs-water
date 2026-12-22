@@ -9,6 +9,11 @@ const act = (kind: Action['kind'], strength: number, from = { x: 2, y: 5 }, to =
   ({ kind, strength, from, to, dir: { x: 0, y: 0 } });
 
 describe('ballOf', () => {
+  it('knows how much of its sand is clay', () => {
+    expect(ballOf({ sand: 10 * L, sandWater: 0, water: 0, clay: 4 * L }, 'sand').clay).toBeCloseTo(0.4);
+    expect(ballOf({ sand: 0, sandWater: 0, water: 10 * L, clay: 0 }, 'water').clay).toBe(0);
+  });
+
   it('is a sphere of what the hand holds, so twice the volume is 2^(1/3) the radius', () => {
     const small = ballOf({ sand: 10 * L, sandWater: 0, water: 0 }, 'sand');
     const big = ballOf({ sand: 20 * L, sandWater: 0, water: 0 }, 'sand');
