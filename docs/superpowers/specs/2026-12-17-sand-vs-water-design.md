@@ -1,6 +1,6 @@
 # Sand vs Water: game design
 
-Approved 2026-12-17. Gameplay section revised and approved 2026-12-17; controls redesigned and approved 2026-12-19.
+Approved 2026-12-17. Gameplay section revised and approved 2026-12-17; controls redesigned and approved 2026-12-19; targets, waves, clay, shovel and sluice added 2026-12-22.
 
 ## Why
 
@@ -21,9 +21,9 @@ We're recreating a game played in a sandbox after rain: one team carries water u
 
 The sandbox is a 5 × 30 m strip of damp sand, as after rain, with a tap off the top end. Each player is a floating hand. Sand team holds the water back with the sand that is already there; water team carries water from the tap and steers it down. All numbers are starting values to tune in playtests.
 
-1. **Build, 60 s.** Sand team shapes dams, spillways and lakes. Water team plans.
-2. **Flood, 180 s.** Water team brings water from the tap and attacks. Sand team patches, digs and falls back.
-3. **Result.** Water team wins if 50 liters cross the far end. Otherwise sand team wins. Teams then swap sides.
+1. **Build, 120 s.** Sand team shapes dams, spillways and lakes. Water team plans.
+2. **Flood, 180 s.** Three waves of 50 s, each stronger than the last, with 15 s lulls between them for repairs.
+3. **Result.** The map has three targets: a field, a well and a house. Water team wins by ruining two of them. Otherwise sand team wins. Teams then swap sides.
 
 **The hand.** The hand's body chases your pointer at about 4.5 m/s, the running speed of a 10–12 year old, so crossing the sandbox takes about 7 s. Within arm's reach (0.6 m) of the body, the fingertip *is* your pointer and follows it instantly, so fine work feels direct. A soft ring shows the reach. The camera follows the body, with a minimap of the whole sandbox along the edge.
 
@@ -36,6 +36,24 @@ The sandbox is a 5 × 30 m strip of damp sand, as after rain, with a tap off the
 | Flick, then release | — | Throw the ball: water splashes, sand lands in a clump |
 
 Both teams use the same controls; the material under the fingertip decides what happens. The water hand grabs only water and never carves, pats or shoves sand. The sand team wets a wall by grabbing a little water and pouring it on sand.
+
+**Two kinds of action.** Creational actions take and place material: left and right button. Physical actions apply force: the same buttons with Shift. There is no destruction class, because breaking a wall is what happens when force beats support. Special items are picked up in the world, never chosen from a menu.
+
+| Item | Team | How it works |
+| --- | --- | --- |
+| Clay | Sand | Two small patches in the bed. Dug and placed like sand, but three times slower. Sticky and almost watertight |
+| Shovel | Sand | Four on the map. Planted upright, it holds back sand and water, and tips over under too much load |
+| Sluice | Water | A gate at the top with a side spring filling behind it. Opens once per round, and waiting longer makes a bigger wave |
+
+**Targets**
+
+| Target | Distance from the top | Ruined when |
+| --- | --- | --- |
+| Field | 14 m, left side | More than half of it is under 3 cm of water for 3 s |
+| Well | 21 m, right side | 20 liters have run into it |
+| House | 28 m, middle | Average water depth on it is above 5 cm for 3 s |
+
+A ruined target stays ruined. Players can build around a target but not on it.
 
 **How the controls feel**
 
@@ -50,7 +68,7 @@ Both teams use the same controls; the material under the fingertip decides what 
 - Sand is never created. Every wall leaves a hole somewhere, and digging near your own dam weakens it.
 - The water hand cannot touch sand. Water breaks sand only through the physics.
 - Saturation shows as darker sand. When sand next to water passes the soaked threshold, that spot pulses on the minimap with a sound.
-- The source at the top grows stronger through the flood, so pressure rises toward the end.
+- The source at the top runs in three growing waves (30, 40 and 50 L/s, 5 L/s in the lulls), so pressure rises toward the end.
 - One hand cannot cover 30 m, so each team has to split up and choose what to defend or attack.
 - The slope is a difficulty setting: easy 10 cm, normal 30 cm, hard 60 cm of drop over 30 m.
 
@@ -65,7 +83,7 @@ One player's browser hosts the match and runs the only real simulation. Friends 
 **Simulation**
 
 - The baseline is the full model from the paper. Any simplification is made later, against measurements from this version.
-- Height fields on a 5.2 × 30 m strip, at two qualities: standard, 104 × 600 cells of 5 cm, and high, 208 × 1200 cells of 2.5 cm with twice the water substeps. In WGSL compute shaders: ground, sand, free water, water inside sand.
+- Height fields on a 5.2 × 30 m grid, 104 × 600 cells of 5 cm at standard quality or 208 × 1200 cells of 2.5 cm at high quality, in WGSL compute shaders: ground, sand, free water, water inside sand.
 - The paper's terrain is static. Here the diggable layer is sand, deep enough to cut channels into.
 - Water uses the two-layer shallow water equations (§3.2).
 - Sand uses the shallow sand equations with external friction, Drucker-Prager elastoplastic internal force and saturation-dependent cohesion (§3.3).
@@ -93,10 +111,12 @@ Each stage ends with something you can try yourself, and we don't start the next
 2. **Sand with friction and water coupling.** Check: water soaks into sand and flow moves sand.
 3. **Elastoplasticity and saturation.** Check: sand piles at different saturations behave like the paper's Figure 4. Measure frame time on the M3 here, against the 8 ms budget.
 4. **A dam.** Check: it seeps and breaks like the paper's Figure 8.
-5. **Dig and dump.** Check: you build a dam, it starts failing, and you save it by digging a side channel. This is the most important gameplay test.
-6. **The game loop, one computer.** Characters, tap, bottle, timers, win condition. Check: a full round is fun while switching teams yourself.
-7. **Multiplayer.** Check: you on the Mac and a friend on Windows see the same dam break.
-8. **Polish.** Better water and wet sand visuals, sound.
+5. **The long sandbox and the hand.** Check: still 60 fps, and crossing the sandbox takes about 7 s.
+6. **Tools.** Check: you build a dam, it starts failing, and you save it with a spillway and a packed patch.
+7. **The game loop, one computer.** Check: a full round is fun while switching teams yourself.
+8. **Targets, waves, clay, shovel and sluice.** Check: three full rounds where the choice of what to save or attack changed the result.
+9. **Multiplayer.** Check: you and a friend on another computer see the same dam break.
+10. **Polish.** Better water and wet sand visuals, sound.
 
 ## Risks and open choices
 
@@ -108,8 +128,8 @@ The biggest risk is that the full model doesn't hold 60 fps on the M3, or is uns
 **Starting choices**
 
 - 2v2, tilted top-down camera, small simple characters
-- 60 s build phase, 180 s flood, teams swap after each round
-- Both teams can dig and dump, only sand team can pack
+- 120 s build phase, 180 s flood, teams swap after each round
+- Target positions and ruin limits, clay amount, shovel strength
 - Water team can't touch anything during the build phase
 
 **Left to Claude Code:** libraries, file structure, shader details, art style within flat colors, exact physics constants.
